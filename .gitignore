@@ -1,0 +1,24 @@
+.venv/
+scripts/proxy
+scripts/rcssserver
+logs/
+runlogs/
+__pycache__/
+utils/__pycache__/
+scripts/binary/
+service_pb2_grpc.py
+service_pb2.py
+service_pb2.pyi
+
+src/decision_makers/original_play_on_decision_maker.py
+
+gibbs/replays/
+gibbs/index.html
+gibbs/play.html
+
+src/student/*.py
+!src/student/agent.py
+!src/student/interface.py
+# local
+.venv/
+*.pyc
