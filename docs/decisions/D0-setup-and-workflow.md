@@ -12,8 +12,8 @@
   explain it.
 
 ## Environment
-- Python 3.12.3 venv (`.venv`). `a3.py doctor` expects **3.11** (the grader's version). Pure-Python agent code
-  is unaffected, but timings may differ slightly. A 3.11 env is planned before final timing checks.
+- `.venv` = **Python 3.11.17** (installed with `uv`), matching what `a3.py doctor` expects (the grader's version).
+  `doctor` reports *all good*.
 - rcssserver 19.0.0 and soccer-simulation-proxy 1.1.3 AppImages, extracted (no FUSE needed).
 
 ## Baselines (5-a-side, 2 × 75 s halves)
@@ -23,3 +23,13 @@
 | Starter vs `Agent2` (passive) | 1–0 | ~0 % |
 
 The starter uses almost none of its budget, so there's a lot of thinking time available.
+
+## Libraries and API (decided 2026-10-26)
+- **numpy: allowed.** Use it only where it vectorizes a real hot loop, and keep each call short (the watchdog can't interrupt C code).
+- **`agent.memory`: allowed.** It's documented in interface.py's HELPERS → Framework section. Use it as an attribute bag; never touch `dash_distance_tables`.
+- scipy stays banned (explicitly blocked by the sandbox and by the brief).
+
+## Tooling
+- `tools/batch.py`: runs N matches in parallel (separate server ports), parses the replay for the tiebreak stats
+  (yellow/red cards from the player-state flags, fouls/offsides/back-passes from playmodes), and appends to `runlogs/batch/<tag>.csv`.
+- A 3-match smoke batch, Starter vs HELIOS: **0–22** in total (0–6, 0–8, 0–8); HELIOS committed 2 fouls and got 1 yellow.
