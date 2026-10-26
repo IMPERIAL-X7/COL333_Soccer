@@ -56,8 +56,19 @@ limit; ply-2 expansion is anytime and stops when the allowance is spent. On-ball
 share, because they are rare and decisive. A match uses about 20-40% of the 75 s budget, and no decision was
 ever cut off.
 
-6. Experiments (vs the provided HELIOS agent, 9-18 matches per configuration)
-<filled in at the end: table of GD per match for starter / v1 / depth-1 / depth-2 / final>
+6. Experiments (goal difference per match vs the provided HELIOS agent; 9-18 matches per row)
+  starter code                                       -7.33
+  v1: depth-1 race, 3 evaluation features            -2.00 (3 matches)
+  depth-1 + 6 features, mid-block, tackles           -2.33
+  depth-2 expectimax (+ hold as a ply)               -1.67
+  + tackle only within 135 deg of the carrier's facing,
+    + back-pass hazard (final)                       -1.61, fouls 1.0 -> 0.2 per match
+Against the starter code the final agent won every match (6-0-0, 15-0). Replay analysis found that 26% of the
+goals we conceded came from free kicks after our fouls, and every foul was a tackle from behind; restricting the
+tackle angle removed most of them. Sampling density: a variant with ~4x more candidate parameters did worse
+(-3.11): more near-duplicate options gave the max node more chances to pick one the model over-rates. A
+one-parameter-per-action variant did worse against the strong agent (-2.22). Cutting the CPU budget to a third
+(25 s, a 3x slower machine) caused no cut-offs, because the allowance scales with the remaining budget.
 What did not work: a high press (more goals conceded than the mid-block); a foul_probability gate (it reads
 ~1.0 on every tackle, so it disabled tackling); a larger GAMMA (over-trusts multi-step plans); and every
 weight change we tried around the defaults.

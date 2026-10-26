@@ -70,6 +70,8 @@ def run_one(i, a):
            # every server's text log is logs/incomplete.rcl until renamed,
            # so parallel matches clobber each other's: we only need the rcg
            "-o", "server::text_logging=false"]
+    for ov in a.override:
+        cmd += ["-o", ov]
     if not a.trace:
         cmd.append("--no-trace")
     proc = subprocess.run(cmd, cwd=HERE, capture_output=True, text=True)
@@ -126,6 +128,8 @@ def main():
     ap.add_argument("--tag", default=None)
     ap.add_argument("--base-port", type=int, default=6100)
     ap.add_argument("--trace", action="store_true")
+    ap.add_argument("-o", "--override", action="append", default=[],
+                    help="passed to a3.py, e.g. a3::budget_match_s=25")
     a = ap.parse_args()
     a.tag = a.tag or re.sub(r"\W+", "", f"{a.left}_vs_{a.right}")
 

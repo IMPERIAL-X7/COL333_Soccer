@@ -37,3 +37,15 @@ neutral. The framework goalie then catches it, which is a back-pass and gives th
 
 **Decision:** in `eval_kicks`, our goalie is a hazard inside our penalty area. If it would reach the ball first,
 the kick's value is `BACKPASS = −0.8 × GOAL`.
+
+## Validation and final choice (18 matches each vs HELIOS, back-pass hazard on)
+| Tackle rule | W-D-L | GF | GA | GD per match | Our fouls |
+|---|---|---|---|---|---|
+| pre-D5 (any angle, no hazard; 18) | 0-1-17 | 5 | 35 | −1.67 | ~1 per match |
+| < 90° (front or side) | 0-3-15 | 6 | 43 | −2.06 | **0** |
+| **< 135°** | 0-2-16 | **7** | **36** | **−1.61** | 4 (0.22 per match) |
+| any angle (hazard only) | 0-0-18 | 2 | 47 | −2.50 | 16 |
+
+**Final: `TACKLE_MAX_BEHIND = 135°`.** It has the best goal difference, the most goals scored (tiebreaker #2) and a
+low foul rate (tiebreaker #4). Front-only tackling gave up too many won balls, and unrestricted tackling gave away
+too many free kicks. The back-pass hazard stays: it is principled, and it is cheap.

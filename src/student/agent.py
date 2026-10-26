@@ -356,18 +356,35 @@ class Agent1(StarterAgent):
     """Expectimax on the ball, deterministic roles off it."""
 
     MATCH_CYCLES = 1500
-    DRIBBLE_LEN = 5.0
     DRIBBLE_SPEED = 0.75        # m/cycle with the ball at our feet
     HOLD_PENALTY = 0.04         # holding wastes a cycle
     TACKLE_MIN_P = 0.8          # D3: strict tackling (foul=False always)
-    TACKLE_MAX_BEHIND = 90.0    # D5: never tackle a carrier from behind
-    DEFENSE = "midblock"        # D3: "midblock" or "press"
+    TACKLE_MAX_BEHIND = 135.0   # D5: never tackle a carrier from behind
     MODEL = Model
     # D4: second ply
-    DEPTH2_K = 8                # passes expanded per decision (at most)
     GAMMA = 0.9                 # a later payoff is worth a little less
     CONTROL_DELAY = 1           # cycles a receiver needs before kicking
     ON_BALL_SHARE = 6.0         # on-ball allowance, x the fair per-cycle share
+
+    # --- VARIANT CONFIG (tools/make_submissions.py rewrites this block) ---
+    VARIANT = "balanced"
+    DEFENSE = "midblock"        # D3: "midblock" or "press"
+    SHOT_RANGE = 35.0           # shoot only from inside this distance
+    SHOT_N = 5                  # goal-mouth targets (1 = the widest gap only)
+    PASS_RINGS = ((3.5, 6),)    # (radius, n) rings of points round a receiver
+    PASS_PACES = ("fast", "soft")
+    LONG_ANGLES = (-40.0, -20.0, 0.0, 20.0, 40.0)
+    DRIBBLE_ANGLES = (-60.0, -30.0, 0.0, 30.0, 60.0)   # off the line to goal
+    DRIBBLE_LENS = (5.0,)
+    DEPTH2_K = 8                # passes expanded at ply 2 (at most)
+    M0 = None                   # race margin override (None: the Model's)
+    ADAPTIVE = False            # True: ZONES overrides the above by ball zone
+    ZONES = {}
+    # --- END VARIANT CONFIG ---
+
+    PARAM_KEYS = ("SHOT_RANGE", "SHOT_N", "PASS_RINGS", "PASS_PACES",
+                  "LONG_ANGLES", "DRIBBLE_ANGLES", "DRIBBLE_LENS", "DEPTH2_K",
+                  "M0")
 
     def __init__(self):
         super().__init__()
@@ -389,7 +406,22 @@ class Agent1(StarterAgent):
     def model(self, agent):
         if self.phys is None:
             self.phys = Physics(agent.server_params)
-        return self.MODEL(agent, self.phys)
+        m = self.MODEL(agent, self.phys)
+        m0 = self.params(m)["M0"]
+        if m0 is not None:
+            m.M0 = m0
+        return m
+
+    def params(self, m):
+        """The sampling parameters for this state: the class defaults, or
+        with ADAPTIVE the defaults overridden by the ball's third (D6)."""
+        q = {k: getattr(self, k) for k in self.PARAM_KEYS}
+        if self.ADAPTIVE:
+            third = m.phys.half_len / 3.0
+            zone = ("own" if m.bx < -third else
+                    "final" if m.bx > third else "middle")
+            q.update(self.ZONES.get(zone, {}))
+        return q
 
     # on the ball
 
@@ -403,16 +435,15 @@ class Agent1(StarterAgent):
         """Our max node's children as (kind, target, speed, angle, delay).
         kr is the kicker's kick rate (it limits one-touch pace)."""
         ph = m.phys
+        q = self.params(m)
         out = []
 
         def one_touch(ang):
             return float(ph.max_one_kick_speed(kr, m.bvx, m.bvy, ang))
 
         # shots: the goal mouth, one touch and full wind-up
-        if math.hypot(ph.half_len - m.bx, m.by) < 35.0:
-            g = ph.goal_half - 0.7
-            for i in range(5):
-                ty = -g + 2.0 * g * i / 4.0
+        if q["SHOT_N"] and math.hypot(ph.half_len - m.bx, m.by) < q["SHOT_RANGE"]:
+            for ty in self.shot_targets(m, q["SHOT_N"]):
                 ang = math.degrees(math.atan2(ty - m.by, ph.half_len - m.bx))
                 target = Vector2D(ph.half_len, ty)
                 one = one_touch(ang)
@@ -420,10 +451,13 @@ class Agent1(StarterAgent):
                     out.append(("shot1", target, one, ang, 0))
                 out.append(("shot3", target, ph.ball_speed_max, ang, 2))
 
-        # passes: each legal receiver and a ring round them
+        # passes: each legal receiver and rings round them
         for t in receivers:
             centre = Vector2D(t.x, t.y)
-            for p in [centre] + Tools.points_around(centre, 3.5, 6):
+            points = [centre]
+            for radius, n in q["PASS_RINGS"]:
+                points += Tools.points_around(centre, radius, n)
+            for p in points:
                 tx, ty = p.x(), p.y()
                 if abs(tx) > ph.half_len - 1.0 or abs(ty) > ph.half_wid - 1.0:
                     continue
@@ -434,23 +468,37 @@ class Agent1(StarterAgent):
                 one = one_touch(ang)
                 fast = ph.ball_speed_max
                 soft = min(fast, max(1.0, (dist + 4.0) * (1.0 - ph.ball_decay)))
-                for spd in (fast, soft):
+                pace = {"fast": fast, "soft": soft, "medium": 0.5 * (fast + soft)}
+                for spd in (pace[k] for k in q["PASS_PACES"]):
                     out.append(("pass", p, spd, ang, 0 if spd <= one else 2))
 
         # long balls up the field (a clearance that was planned)
-        for ang in (-40.0, -20.0, 0.0, 20.0, 40.0):
+        for ang in q["LONG_ANGLES"]:
             target = Vector2D(m.bx + 40.0 * math.cos(math.radians(ang)),
                               m.by + 40.0 * math.sin(math.radians(ang)))
             delay = 0 if one_touch(ang) >= ph.ball_speed_max - 0.2 else 2
             out.append(("long", target, ph.ball_speed_max, ang, delay))
         return out
 
-    def eval_dribbles(self, m, angles):
-        """Chance node for dribbles: the race at 4 points along each path.
-        Returns (ev, p, end_x, end_y) arrays; out-of-bounds get -inf."""
+    def shot_targets(self, m, n):
+        """n points across the goal mouth; n = 1 is the single point
+        furthest from their goalie (the widest gap)."""
         ph = m.phys
-        L = self.DRIBBLE_LEN
-        rad = np.radians(angles)
+        g = ph.goal_half - 0.7
+        if n > 1:
+            return [-g + 2.0 * g * i / (n - 1) for i in range(n)]
+        keeper = [o for o in m.opps.movers if o.goalie]
+        ky = keeper[0].y if keeper else 0.0
+        return [g if ky < 0.0 else -g]
+
+    def eval_dribbles(self, m, angles):
+        """Chance node for dribbles: the race at 4 points along each path,
+        for every (angle, length) pair. Returns (ev, p, end_x, end_y);
+        out-of-bounds get -inf."""
+        ph = m.phys
+        lens = np.array(self.params(m)["DRIBBLE_LENS"], float)
+        rad = np.repeat(np.radians(angles), len(lens))
+        L = np.tile(lens, len(angles))[:, None]
         frac = np.array([0.25, 0.5, 0.75, 1.0])
         px = m.bx + np.cos(rad)[:, None] * L * frac
         py = m.by + np.sin(rad)[:, None] * L * frac
@@ -466,9 +514,9 @@ class Agent1(StarterAgent):
         return np.where(inside, ev, -np.inf), p, ex, ey
 
     def dribble_angles(self, m):
-        """A forward fan of 5 directions around the line to goal."""
+        """A forward fan of directions around the line to goal."""
         goal_ang = math.degrees(math.atan2(-m.by, m.phys.half_len - m.bx))
-        return goal_ang + np.array([-60.0, -30.0, 0.0, 30.0, 60.0])
+        return goal_ang + np.array(self.params(m)["DRIBBLE_ANGLES"], float)
 
     def kick_options(self, m, kr, extra_delay=0):
         """Generate and evaluate every kick from m's ball in one batch.
@@ -523,7 +571,8 @@ class Agent1(StarterAgent):
             # ply 2: expand the most promising passes, best first, while
             # the allowance lasts; the rest keep their static value
             is_pass = aux["pass"]
-            for i in np.argsort(-np.where(is_pass, ev, -np.inf))[:self.DEPTH2_K]:
+            k2 = self.params(m)["DEPTH2_K"]
+            for i in np.argsort(-np.where(is_pass, ev, -np.inf))[:k2]:
                 if not is_pass[i] or start - agent.budget.remaining_ms > allow:
                     break
                 child = m.child(float(aux["ux"][i]), float(aux["uy"][i]),
@@ -613,9 +662,9 @@ class Agent1(StarterAgent):
         Action.go_to_point(agent, Tools.home_position(agent))
 
     def facing_carrier(self, wm):
-        """True when the opponent nearest the ball faces us or is side-on.
-        Tackles from behind were fouls 24% of the time, from the front or
-        side never (D5)."""
+        """True unless we are within 45 degrees of straight behind the
+        opponent nearest the ball: tackles from there were fouls 24% of the
+        time, from the front or side almost never (D5)."""
         ball = wm.ball.position
         carrier = min((o for o in wm.opponents if o.uniform_number > 0),
                       key=lambda o: o.position.dist(ball), default=None)
@@ -723,6 +772,8 @@ class Agent1(StarterAgent):
                 return Vector2D(o.x + dx / d * 2.0, o.y + dy / d * 2.0), "mark"
         return Tools.home_position(agent), "shape"
 
+
+# --- DEV ONLY (tools/make_submissions.py strips from here to the end marker) ---
 
 class Agent1Press(Agent1):
     """A/B variant: the D3 high press instead of the mid-block."""
