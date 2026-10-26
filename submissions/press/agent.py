@@ -366,6 +366,9 @@ class Agent1(StarterAgent):
     GAMMA = 0.9                 # a later payoff is worth a little less
     CONTROL_DELAY = 1           # cycles a receiver needs before kicking
     ON_BALL_SHARE = 6.0         # on-ball allowance, x the fair per-cycle share
+    WALL_RESERVE_MS = 500.0     # stop deepening with this much of the 1s left
+                                # (network latency or other players' threads
+                                # can eat wall time that CPU accounting misses)
 
     # --- VARIANT CONFIG (generated: variant press) ---
     VARIANT = "press"
@@ -574,7 +577,8 @@ class Agent1(StarterAgent):
             is_pass = aux["pass"]
             k2 = self.params(m)["DEPTH2_K"]
             for i in np.argsort(-np.where(is_pass, ev, -np.inf))[:k2]:
-                if not is_pass[i] or start - agent.budget.remaining_ms > allow:
+                if (not is_pass[i] or start - agent.budget.remaining_ms > allow
+                        or agent.budget.decision_remaining_ms < self.WALL_RESERVE_MS):
                     break
                 child = m.child(float(aux["ux"][i]), float(aux["uy"][i]),
                                 int(aux["t"][i]), recv.movers[int(j[i])])

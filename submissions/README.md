@@ -50,3 +50,17 @@ There were **0 cut-offs, 0 forfeits and 0 budget exhaustions**: the per-decision
 **Submit `balanced`.** It ties for best against HELIOS, wins every match against the starter, tops the head-to-head
 league, and has the most CPU headroom of the top three. `adaptive` is a close second, worth a look if your friend's
 checker uses different opponents. Avoid `dense`: it's the worst against HELIOS and the heaviest on CPU.
+
+## Friend's tournament endpoint (`tournament/`)
+Run the endpoint with **`submissions/balanced/agent.py`**:
+
+    .venv/bin/python tournament/server.py --agent submissions/balanced/agent.py --class Agent1 --port 5000
+
+Checked on 2026-10-26: the wrapper only loads our `Agent1` and returns its actions. It makes no outbound calls,
+writes no files and has no endpoint that exposes source; only `/health` is open without the token.
+`tools/tournament_selftest.py` (health, token rejection, on/off-ball, and 4 players at once for 20 cycles) **passes**:
+the worst round trip was 83 ms against the 1000 ms deadline.
+
+In the wrapper, all four of our players share one process (and one GIL), and the tunnel's latency is invisible to
+`decision_remaining_ms`. So `Agent1` stops ply-2 deepening once less than `WALL_RESERVE_MS = 500` of the 1 s is left.
+This also guards the official submission.
