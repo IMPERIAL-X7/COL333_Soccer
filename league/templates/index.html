@@ -1,0 +1,238 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="theme-color" content="#111312">
+  <title>Football Engine — Match Room</title>
+  <link rel="stylesheet" href="{{ url_for('static', filename='styles.css') }}?v=6">
+  <script src="{{ url_for('static', filename='app.js') }}?v=7" defer></script>
+</head>
+<body>
+  <section class="auth-screen" id="auth-screen">
+    <div class="auth-card">
+      <a class="brand auth-brand" href="/" aria-label="Football Engine home">
+        <span class="brand-mark"><span></span></span>
+        <span class="brand-name">FOOTBALL<span>ENGINE</span></span>
+      </a>
+      <div class="eyebrow"><span class="eyebrow-line"></span> BOT ARENA ACCESS</div>
+      <h1>Sign in to<br><span>the match desk.</span></h1>
+      <p>Use your team's two names joined by an underscore, e.g. <code>name1_name2</code>.</p>
+      <form id="login-form" class="login-form">
+        <label>TEAM USERNAME<input name="username" autocomplete="username" placeholder="name1_name2" pattern="[^_]+_[^_]+" required></label>
+        <label>SHARED PASSWORD<input name="password" type="password" autocomplete="current-password" placeholder="Password" required></label>
+        <button class="action-button custom-button" type="submit"><span>Enter match desk</span><span class="button-arrow">↗</span></button>
+        <div class="auth-error" id="login-error" aria-live="polite"></div>
+      </form>
+      <div class="auth-note"><i class="status-dot amber"></i> Ask the league host for the shared password</div>
+    </div>
+  </section>
+
+  <div class="shell" id="site-shell" hidden>
+    <aside class="side-rail" aria-label="Site navigation">
+      <div class="rail-top">
+        <a class="brand" href="/" aria-label="Football Engine home">
+          <span class="brand-mark"><span></span></span>
+          <span class="brand-name">FOOTBALL<span>ENGINE</span></span>
+        </a>
+        <div class="rail-section">ARENA CONTROL</div>
+      </div>
+      <nav class="nav-links" aria-label="Main navigation">
+        <a class="nav-link active" href="#match-room"><span class="rail-icon" aria-hidden="true">01</span><span>Match room</span><span class="rail-arrow" aria-hidden="true">↗</span></a>
+        <a class="nav-link" href="#leaderboard"><span class="rail-icon" aria-hidden="true">02</span><span>{% if elo_enabled %}Leaderboard{% else %}Bots{% endif %}</span><span class="rail-arrow" aria-hidden="true">↗</span></a>
+        <a class="nav-link" href="#replays"><span class="rail-icon" aria-hidden="true">03</span><span>Replays</span><span class="rail-arrow" aria-hidden="true">↗</span></a>
+      </nav>
+      <div class="rail-bottom">
+        <span class="rail-led"></span>
+        <div><strong>MATCH ARCHIVE</strong><small>Server stored · RCG</small></div>
+      </div>
+    </aside>
+    <header class="topbar">
+      <div class="topbar-context"><span class="eyebrow">MATCH OPERATIONS</span><span>Bot arena / live desk</span></div>
+      <div class="topbar-right">
+        <span class="live-dot"></span>
+        <span>LOCAL PREVIEW</span>
+        <span class="signed-in-user" id="signed-in-user"></span>
+        <button class="topbar-action" id="entry-open" type="button">+ Submit bot</button>
+        <button class="topbar-action logout-button" id="logout-button" type="button">Sign out</button>
+        <span class="avatar">FE</span>
+      </div>
+    </header>
+
+    <main>
+      <section class="hero" id="match-room">
+        <div class="hero-copy">
+          <div class="eyebrow"><span class="eyebrow-line"></span> THE BOT ARENA</div>
+          <h1>Pick a side.<br><span>Settle it on the pitch.</span></h1>
+          <p>Launch a custom fixture or let the server randomly pair reachable bots for a rated match.</p>
+        </div>
+        <div class="hero-stats">
+          <div class="stat-card">
+            <span class="stat-label">MATCH ENGINE</span>
+            <span class="stat-value" id="engine-status"><i class="status-dot muted"></i> OFFLINE</span>
+            <span class="stat-note" id="engine-note">Preview only</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">BOT CATALOG</span>
+            <span class="stat-value" id="catalog-count">— <small>bots</small></span>
+            <span class="stat-note" id="catalog-note">Connecting to roster</span>
+          </div>
+          <div class="stat-card">
+            <span class="stat-label">ACTIVE MATCHES</span>
+            <span class="stat-value"><span id="active-count">0</span> <small>/ 2</small></span>
+            <span class="stat-note">One match per track</span>
+          </div>
+        </div>
+      </section>
+
+      <div class="catalog-alert" id="catalog-alert" hidden></div>
+
+      <section class="section-heading">
+        <div>
+          <div class="eyebrow">LIVE MATCH DESK</div>
+          <h2>Choose your match</h2>
+        </div>
+        <div class="section-actions">
+          <button class="refresh-button" id="refresh-bots" type="button">↻ Refresh bots</button>
+          <div class="queue-indicator"><span class="queue-icon">≋</span><span>Match queue <b>0 waiting</b></span></div>
+        </div>
+      </section>
+
+      <section class="slot-grid" aria-label="Match slots">
+        <article class="slot-card custom-card">
+          <div class="slot-topline">
+            <div class="slot-badge custom-badge"><span class="crosshair">⌖</span> OPEN CHALLENGE</div>
+            <span class="slot-state"><i class="status-dot green"></i> SLOT FREE</span>
+          </div>
+          <div class="slot-title-row">
+            <div>
+              <h3>Custom match</h3>
+              <p>Queue any two reachable bots. Matches run in order when both bots are free.</p>
+            </div>
+            <span class="slot-number">01</span>
+          </div>
+          <form class="match-form" data-mode="custom">
+            <label class="team-picker">
+              <span class="team-label"><span class="team-side side-one">1</span> TEAM 1</span>
+              <select name="team1" required aria-label="Select Team 1">
+                <option value="">Loading bot catalog…</option>
+              </select>
+            </label>
+            <div class="versus"><span>VS</span></div>
+            <label class="team-picker">
+              <span class="team-label"><span class="team-side side-two">2</span> TEAM 2</span>
+              <select name="team2" required aria-label="Select Team 2">
+                <option value="">Loading bot catalog…</option>
+              </select>
+            </label>
+            <div class="selected-bots" data-summary>Choose two reachable bots to preview the fixture.</div>
+            <button class="action-button custom-button" type="submit" disabled>
+              <span>Add to Custom queue</span><span class="button-arrow">↗</span>
+            </button>
+          </form>
+          <div class="custom-queue" aria-live="polite">
+            <p id="custom-current">No Custom match running.</p>
+            <strong id="custom-queue-count">0 matches waiting</strong>
+            <ol id="custom-queue-list"></ol>
+          </div>
+          <div class="slot-footnote"><span>↳</span> FIFO queue · several matches at once · a bot plays one match at a time</div>
+        </article>
+
+        <article class="slot-card ranked-card"{% if not elo_enabled %} hidden{% endif %}>
+          <div class="slot-topline">
+            <div class="slot-badge ranked-badge"><span class="rank-icon">✦</span> ELO RANKED</div>
+            <span class="slot-state"><i class="status-dot green"></i> SLOT FREE</span>
+          </div>
+          <div class="slot-title-row">
+            <div>
+              <h3>Leaderboard match</h3>
+              <p>The server selects two reachable, idle bots for rated matches, independently of Custom.</p>
+            </div>
+            <span class="slot-number">02</span>
+          </div>
+          <div class="ranked-match" aria-live="polite">
+            <div class="ranked-pair">
+              <div class="ranked-team"><span class="team-side side-one">1</span><strong id="elo-team1">Selecting a bot…</strong></div>
+              <span class="ranked-versus">VS</span>
+              <div class="ranked-team"><span class="team-side side-two">2</span><strong id="elo-team2">Selecting a bot…</strong></div>
+            </div>
+            <div class="selected-bots" id="elo-status">The engine picks a new random pair automatically.</div>
+          </div>
+          <div class="slot-footnote"><span>↳</span> No owner action needed · every completed match updates Elo</div>
+        </article>
+      </section>
+
+      <section class="lower-grid">
+        <article class="panel leaderboard-panel" id="leaderboard">
+          <div class="panel-heading">
+            {% if elo_enabled %}<div><div class="eyebrow">CURRENT STANDINGS</div><h2>Bot leaderboard</h2></div>
+            <span class="panel-action">ELO RATING <span>↗</span></span>{% else %}<div><div class="eyebrow">PARTICIPANTS</div><h2>Registered bots</h2></div>{% endif %}
+          </div>
+          <div class="table-wrap">
+            <table{% if not elo_enabled %} class="no-elo"{% endif %}>
+              <thead><tr><th>RANK</th><th>BOT</th><th>STATUS</th><th>W-D-L</th><th class="right">RATING</th></tr></thead>
+              <tbody id="leaderboard-body"><tr><td colspan="5" class="empty-row">Connecting to the bot catalog…</td></tr></tbody>
+            </table>
+          </div>
+          <div class="panel-footer"><span>{% if elo_enabled %}Ratings use the standard Elo formula · K = 32{% else %}Pick any two in Custom match above{% endif %}</span><span class="refresh-time" id="last-refresh">Checking…</span></div>
+        </article>
+
+        <article class="panel replay-panel" id="replays">
+          <div class="panel-heading">
+            <div><div class="eyebrow">MATCH ARCHIVE</div><h2>Match replays</h2></div>
+            <span class="archive-count">0 FILES</span>
+          </div>
+          <div class="replay-controls">
+            <label for="replay-scope">Show</label>
+            <select id="replay-scope"><option value="mine">My replays</option><option value="all">All shared replays</option></select>
+          </div>
+          <div class="replay-empty">
+            <div class="replay-icon"><span>◉</span></div>
+            <strong>No replays yet</strong>
+            <p>Completed matches involving your team or requested by you appear here. Switch to All shared replays to browse everyone's matches.</p>
+          </div>
+          <div class="replay-footer">
+            <div class="replay-pagination">
+              <button class="refresh-button" id="replay-previous" type="button" disabled>← Previous</button>
+              <span id="replay-page">Page 1</span>
+              <button class="refresh-button" id="replay-next" type="button" disabled>Next →</button>
+            </div>
+            <p id="replay-note">Download .rcg files to watch in a RoboCup replay viewer.</p>
+          </div>
+        </article>
+      </section>
+    </main>
+
+    <footer class="site-footer">
+      <span>FOOTBALL ENGINE <span class="footer-divider">/</span> MATCH DESK</span>
+      <span class="preview-warning"><i class="status-dot amber"></i> <span id="runner-footnote">Match runner not connected</span></span>
+      <span>ENTRY-PAIR SIGN-IN · VERIFIED BOT CATALOG</span>
+    </footer>
+
+    <dialog class="entry-dialog" id="entry-dialog">
+      <form id="entry-form" class="entry-form">
+        <div class="dialog-heading">
+          <div><div class="eyebrow">BOT CATALOG</div><h2>Submit a new entry</h2></div>
+          <button class="dialog-close" id="entry-close" type="button" aria-label="Close">×</button>
+        </div>
+        <p class="dialog-copy">A new entry replaces the previous endpoint for this team pair.</p>
+        <div class="entry-pair-fields">
+          <label>NAME 1<input name="name1" readonly required></label>
+          <span>+</span>
+          <label>NAME 2<input name="name2" readonly required></label>
+        </div>
+        <label>SUBMISSION VERSION<input name="submission_id" placeholder="v1" maxlength="24" required></label>
+        <label>PUBLIC ENDPOINT<input name="endpoint" type="url" placeholder="https://your-bot.example" required></label>
+        <label>API TOKEN<input name="token" type="password" autocomplete="new-password" required></label>
+        <label class="check-row"><input name="health_confirmation" type="checkbox" required><span>I confirmed this endpoint's <code>/health</code> returns status <code>ok</code> and protocol version 1.</span></label>
+        <label class="check-row"><input name="consent" type="checkbox" required><span>I understand matches, standings, and replay logs may be shared with participants.</span></label>
+        <div class="entry-error" id="entry-error" aria-live="polite"></div>
+        <button class="action-button custom-button" type="submit"><span>Verify and submit entry</span><span class="button-arrow">↗</span></button>
+        <p class="dialog-footnote">The API token is sent only to the server and stored in the private Google Sheet.</p>
+      </form>
+    </dialog>
+  </div>
+
+  <div class="toast" role="status" aria-live="polite"></div>
+</body>
+</html>

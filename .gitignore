@@ -22,3 +22,13 @@ src/student/*.py
 # local
 .venv/
 *.pyc
+
+# private league site (league/)
+league/instance/
+league/scripts/rcssserver
+league/scripts/proxy
+league/support/runtime/logs/
+league/support/runtime/runlogs/
+
+# friend peer client (own venv, private state)
+peer-client-live-v5/.venv/

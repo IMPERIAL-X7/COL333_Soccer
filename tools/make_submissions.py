@@ -22,6 +22,7 @@ TAIL = "# STARTER CODE ENDS HERE #"
 
 BASE = {
     "DEFENSE": '"midblock"',
+    "SUPPORT": '"home"',
     "SHOT_RANGE": "35.0",
     "SHOT_N": "5",
     "PASS_RINGS": "((3.5, 6),)",

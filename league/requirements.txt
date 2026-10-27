@@ -1,0 +1,5 @@
+Flask>=3.0,<4
+google-auth>=2.0,<3
+requests>=2.31,<3
+gunicorn>=22,<24
+-r tournament/requirements.txt

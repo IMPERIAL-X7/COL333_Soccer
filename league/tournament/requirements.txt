@@ -1,0 +1,8 @@
+# Runtime dependencies for tournament/run.py and the included engine source.
+requests>=2.31,<3
+grpcio==1.65.4
+grpcio-tools==1.65.4
+numpy
+scipy==1.14.1
+pyrusgeom==0.1.2
+psutil==5.8.0

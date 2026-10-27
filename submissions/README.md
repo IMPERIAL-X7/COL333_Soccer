@@ -46,10 +46,19 @@ Mini-league points (3/1/0): **balanced 18**, adaptive 16, sparse 10.
 Peak CPU as a share of the reduced budget: balanced 47 %, dense 58 %, sparse 61 %, adaptive 61 %, press 55 %.
 There were **0 cut-offs, 0 forfeits and 0 budget exhaustions**: the per-decision allowance scales with the budget.
 
+## Update 2026-10-27: all variants rebuilt with the D5–D7 fixes
+The table above predates D7. Every variant now includes race-aimed tackles and the flight-time margin (D7); the
+later experiments (D8 dynamic support, D9 tackle reach, D10 keeper delay) are switched off because they didn't help.
+| Bot (current build) | vs HELIOS | vs our frozen press bot (8) |
+|---|---|---|
+| balanced | **−1.9 GD per match** over 64 matches (16-match runs: −1.25, −2.06, −2.06, −2.25) | 3-3-2, 9–8 |
+| dense | ≈ −1.9 (pooled; same within noise) | 2-3-3, 5–6 |
+The same bot's 16-match runs against HELIOS vary by about 1 goal per match, so smaller differences can't be measured.
+
 ## Recommendation
-**Submit `balanced`.** It ties for best against HELIOS, wins every match against the starter, tops the head-to-head
-league, and has the most CPU headroom of the top three. `adaptive` is a close second, worth a look if your friend's
-checker uses different opponents. Avoid `dense`: it's the worst against HELIOS and the heaviest on CPU.
+**Submit `balanced`.** It's as strong as dense against HELIOS and our other bots, wins every match against the
+starter, and uses about half the CPU (15–28 % vs 30–60 % of the budget), so it has the most headroom on a slower
+grading machine.
 
 ## Friend's tournament endpoint (`tournament/`)
 Run the endpoint with **`submissions/balanced/agent.py`**:
@@ -64,3 +73,9 @@ the worst round trip was 83 ms against the 1000 ms deadline.
 In the wrapper, all four of our players share one process (and one GIL), and the tunnel's latency is invisible to
 `decision_remaining_ms`. So `Agent1` stops ply-2 deepening once less than `WALL_RESERVE_MS = 500` of the 1 s is left.
 This also guards the official submission.
+
+## Update 2026-10-27 (morning): attacking and defensive strategies
+All variants are rebuilt on S2 (attack the box), S3 (balls into the box), S5 (push up 14 m in possession) and S11 (one
+box guard); see `docs/strategies.md`. Balanced vs HELIOS with S11, 32 matches: **1-4-27, goals 16–68 (−1.62 per match)**,
+against −1.9 before the strategies, with goals scored up from ≈ 0.3 to ≈ 0.5 per match. vs our press bot 10-3-3, vs the
+starter 6-0-0. **Recommendation unchanged: submit `balanced`.**

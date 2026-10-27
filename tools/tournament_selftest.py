@@ -29,10 +29,20 @@ DERIVED = dict(pitch_half_length=52.5, pitch_half_width=34.0, goal_width=14.02,
                catchable_area=1.3, kickable_area=1.085)
 
 
+# rcssserver 19 values, used when there is no replay to read them from
+DEFAULT_PARAMS = ("(ball_decay 0.94)(ball_size 0.085)(ball_speed_max 3)(ball_accel_max 2.7)"
+                  "(player_decay 0.4)(player_size 0.3)(player_speed_max 1.05)(player_accel_max 1)"
+                  "(dash_power_rate 0.006)(kickable_margin 0.7)(kick_power_rate 0.027)"
+                  "(max_power 100)(max_dash_power 100)(min_dash_power 0)(max_moment 180)"
+                  "(inertia_moment 5)(stamina_max 8000)(tackle_dist 2)(tackle_width 1.25)"
+                  "(catch_area_l 1.2)(catch_area_w 1)(half_time 75)(simulator_step 100)")
+
+
 def server_params():
     sp = pb2.ServerParam()
-    rcg = sorted(glob.glob(os.path.join(HERE, "logs", "*.rcg")))[-1]
-    line = next(l for l in open(rcg, errors="replace") if l.startswith("(server_param"))
+    rcgs = sorted(glob.glob(os.path.join(HERE, "logs", "*.rcg")))
+    line = next((l for l in open(rcgs[-1], errors="replace") if l.startswith("(server_param")),
+                DEFAULT_PARAMS) if rcgs else DEFAULT_PARAMS
     fields = {f.name: f for f in sp.DESCRIPTOR.fields}
     for name, val in re.findall(r"\((\w+) ([-\d.e]+)\)", line):
         f = fields.get(name)

@@ -1,0 +1,9 @@
+Flask>=3.0,<4
+requests>=2.31,<3
+cryptography==50.0.2
+grpcio==1.65.4
+protobuf>=5.26.1,<6
+numpy<3
+scipy==1.14.1
+pyrusgeom==0.1.2
+psutil>=5.8,<8

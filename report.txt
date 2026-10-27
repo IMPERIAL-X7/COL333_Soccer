@@ -3,72 +3,60 @@
 COL333 Assignment III - Game Playing AI: Agent1
 
 1. Formal model
-State: the full state (exact): ball position and velocity; every player's position, velocity and body angle.
-Physics constants are read from server_params (never hardcoded): ball decay 0.94, max ball speed 3.0, player
-decay 0.4, kickable radius ~1.085 m, turn rate max_moment/(1 + inertia_moment * speed). From these we build a
-dash table (distance covered after n full-power dashes from rest), giving a player's reach time to any point:
-turn cycles + dash cycles, starting from its inertia point pos + vel/(1 - decay).
-
-Actions (our max node): macro-actions sampled from the continuous action space.
-  Shots: 5 points across the goal mouth x {one touch, 3-touch wind-up}.
-  Passes: each legal receiver (not the goalie: back-pass; not standing offside) x {its position + 6 points
-    around it (Tools.points_around, r = 3.5 m)} x {fast, soft pace}.
-  Long balls: 5 directions in the forward cone; dribbles: 5 directions around the line to goal; hold.
-That is about 50 kicks + 5 dribbles + hold per decision. A coarser ring lost good options, and a finer one mainly
-duplicated near-identical kicks.
-
-Chance node (environment and opponent): a reach-time race. For a kick we roll the ball forward cycle by cycle
-until it stops, goes out or crosses the goal line. For each side we find the first cycle at which any player can
-control the ball. Opponents get their optimistic reach time (at most one turn; their goalie uses the catchable
-area in its box), so each opponent plays its best interception - the adversarial part of the model, without
-enumerating the opponents' joint actions. Success probability p = sigmoid((t_opp - t_us - 0.5)/1.0), which
-absorbs kick noise. Outcomes: goal (value GOAL = 2, against the race with their keeper), ball out (their
-restart), turnover (V_turn at the interception point), our goalie reaching it in our box (back-pass: -1.6), or
-success (value at the reception point).
+State: the exact full state - ball position/velocity, every player's position, velocity and body angle. All
+physics comes from server_params (ball decay 0.94, max speed 3.0, player decay 0.4, kickable radius 1.085 m,
+turn rate max_moment/(1+inertia_moment*speed)). A dash table (distance after n full dashes from rest) gives any
+player's reach time to a point: turn cycles + dash cycles from its inertia point pos + vel/(1-decay).
+Actions (max node), sampled from the continuous space: shots at 5 points across the goal mouth (one touch or
+3-touch wind-up); passes to each legal receiver (no goalie: back-pass; nobody offside) at its position and 6
+points around it (points_around, r 3.5 m), fast or soft; 5 long balls in the forward cone; 5 dribbles around
+the line to goal; hold; in their half also balls into 7 scoring spots (penalty spot, posts, edge of the box:
+cut-backs and through balls). About 60 kicks + 5 dribbles + hold per decision.
+Chance node (environment + opponent) = a reach-time race: the ball is rolled forward cycle by cycle until it
+stops, goes out or crosses the goal line, and for each side we find the first cycle any player can control it.
+Opponents get their best interception (at most one turn; their keeper uses the catch area in its box) - the
+adversarial part, without enumerating their joint actions. p(success) = sigmoid((t_opp - t_us - 0.5 - 0.1*t)/1),
+t = flight time: the margin grows with flight because reach errors and kick noise accumulate. Outcomes: goal
+(GOAL = 2), out (their restart), turnover (V_turn at the interception), our keeper reaching it in our box
+(back-pass, -1.6), or success (value at the reception point).
 
 2. Search: depth-2 expectimax
-Ply 1 evaluates all kicks in one vectorised (numpy) batch: kicks x cycles x players. Ply 2 expands the 8 best
-passes, best-first: the child state puts the receiver on the ball at the predicted reception point t cycles
-later, with every opponent having closed on that point for t cycles (worst case). There the receiver takes the
-max over its own kicks, dribbles and keeping the ball; that value is discounted by GAMMA = 0.9 and replaces the
-static leaf value. Holding the ball is a ply too: one cycle later, opponents one cycle closer. Without that,
-holding looked artificially good (60% of on-ball decisions, no shots); with it, holding fell to 37%.
+Ply 1 scores all kicks in one numpy batch (kicks x cycles x players). Ply 2 expands the 8 best passes: the child
+state puts the receiver on the ball at the predicted reception point t cycles later, with every opponent having
+closed on it for t cycles (worst case); the receiver's best kick, dribble or hold, discounted by GAMMA = 0.9,
+replaces the static leaf value. Holding is a ply too (one cycle later, opponents a cycle closer); scored
+statically it looked artificially good (60% of on-ball decisions, no shots).
 
-3. Evaluation function V(s)
-For our possession at (x, y): 0.30 progress + 0.30 threat (distance to goal) + 0.30 shot openness (threat
-discounted by opponents inside the triangle point-posts) + 0.12 space (nearest opponent's reach time) + 0.10 depth
-(behind their defensive line) + 0.10 options (teammates with an open lane). For their possession:
--(0.25 (1 - progress) + 0.75 threat to our goal).
+3. Evaluation V(s)
+Our ball at (x,y): 0.30 progress + 0.30 threat (distance to goal) + 0.30 shot openness (threat / (1 + opponents
+inside the triangle point-posts)) + 0.12 space (nearest opponent's reach) + 0.10 depth (behind their last line)
++ 0.10 options (teammates with an open lane). Their ball: -(0.25(1 - progress) + 0.75 threat to our goal).
 
 4. Off the ball: coordination without communication
-Every player runs in its own process with no messages, so coordination means computing the same assignment from
-the same full state. Each process computes every field player's interception time with the same race code;
-the minimum (ties broken by uniform number) chases, so exactly one player goes for the ball. In attack the others
-pick, around their formation slot, the onside spot maximising V(spot) x lane openness from the ball, minus
-crowding and travel. In defence (mid-block): the player nearest the ball-goal line blocks it, and the rest mark the
-most dangerous opponents goal-side by greedy assignment in uniform-number order.
-Tackles only when tackle_probability >= 0.8 and the carrier faces us or is side-on. Replay analysis showed 26% of
-the goals we conceded came from free kicks after our fouls, and every foul was a tackle from behind.
+Each player is a separate process, so coordination = every process computing the same assignment from the same
+full state. All field players' interception times come from the same race code; the minimum (ties by uniform
+number) chases, so exactly one player goes. In attack, building from our half, the others take the onside spot
+near their formation slot pushed 14 m up (V(spot) x lane openness, minus crowding); in their half they fill the
+scoring spots by shot chance x reachability, greedily, with the deepest player kept back. In defence one player
+guards the zone 10 m in front of our goal, one blocks the ball-goal line and the rest mark goal-side.
+Tackle if tackle_probability >= 0.8 and we are within 135 deg of the carrier's facing (not from behind); the
+direction is a small search: 13 directions within +-90 deg of our body, each scored by the race as a kick.
 
 5. Time budget
-CPU per decision = share x (remaining match budget / remaining cycles), capped well below the 1 s wall-clock
-limit; ply-2 expansion is anytime and stops when the allowance is spent. On-ball decisions get 6x the fair
-share, because they are rare and decisive. A match uses about 20-40% of the 75 s budget, and no decision was
-ever cut off.
+CPU per decision = share x remaining budget / remaining cycles (on-ball share 6x), capped well under the 1 s
+wall clock; ply 2 is anytime and stops when the allowance is spent. A match uses 15-40% of the 75 s budget; with
+the budget cut to 25 s (a 3x slower machine) no decision was cut off.
 
-6. Experiments (goal difference per match vs the provided HELIOS agent; 9-18 matches per row)
-  starter code                                       -7.33
-  v1: depth-1 race, 3 evaluation features            -2.00 (3 matches)
-  depth-1 + 6 features, mid-block, tackles           -2.33
-  depth-2 expectimax (+ hold as a ply)               -1.67
-  + tackle only within 135 deg of the carrier's facing,
-    + back-pass hazard (final)                       -1.61, fouls 1.0 -> 0.2 per match
-Against the starter code the final agent won every match (6-0-0, 15-0). Replay analysis found that 26% of the
-goals we conceded came from free kicks after our fouls, and every foul was a tackle from behind; restricting the
-tackle angle removed most of them. Sampling density: a variant with ~4x more candidate parameters did worse
-(-3.11): more near-duplicate options gave the max node more chances to pick one the model over-rates. A
-one-parameter-per-action variant did worse against the strong agent (-2.22). Cutting the CPU budget to a third
-(25 s, a 3x slower machine) caused no cut-offs, because the allowance scales with the remaining budget.
-What did not work: a high press (more goals conceded than the mid-block); a foul_probability gate (it reads
-~1.0 on every tackle, so it disabled tackling); a larger GAMMA (over-trusts multi-step plans); and every
-weight change we tried around the defaults.
+6. Experiments (goal difference per match vs the provided HELIOS agent)
+  starter -7.33 | v1 depth-1 -2.00 | depth-2 -1.67 | + fixes below -1.9 (64) | + strategies -1.62 (32; 0.5
+  goals scored per match, was 0.3). vs the starter 6-0-0 (22-1); 0.2 fouls per match, no cards.
+Noise is large (the same agent's 16-match runs ranged -1.25 to -2.25), so changes were A/B tested on 12-32
+matches. We joined replays with our decision traces to see what each choice led to:
+- 26% of the goals we conceded followed our fouls, and every foul was a tackle from behind -> the angle rule.
+- Tackles pushed toward their goal mostly fed them -> scored tackle directions (recovered 8% -> 25%).
+- Success was over-predicted, more so the longer the ball flew -> the flight-time margin (>=95% now ~91%).
+- We had 60% of the ball but only 9% of it in their third -> push up in possession, attack the box (goals x3).
+- 104 of 118 HELIOS goals came from a 23 m pass into our box, which was empty at half of them -> a box guard.
+Did not work: high press; a foul_probability gate (~1.0 on every tackle); larger GAMMA; weight changes; denser
+or sparser sampling; tackle range at our feet; a slow keeper or data-fitted shot model (fitted on shots the old
+model chose: selection bias); closing down the shooter; risk-averse dribbling; two box guards.

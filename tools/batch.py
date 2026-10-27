@@ -87,6 +87,8 @@ def run_one(i, a):
     score = {m.group(1): int(m.group(2)), m.group(4): int(m.group(3))}
     row.update(gf=score.get("US", 0), ga=score.get("THEM", 0),
                valid=m.group(5).strip() == "valid")
+    if not row["valid"]:
+        row["error"] = m.group(5).strip()          # e.g. INVALID: EXCEPTION[US]
     for team, pct, cuts in PLANNING.findall(out):
         key = "us" if team == "US" else "them"
         row[f"cpu_{key}"] = int(pct)

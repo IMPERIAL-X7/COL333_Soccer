@@ -1,0 +1,14 @@
+.venv/
+__pycache__/
+instance/
+.env
+*.py[cod]
+service-account*.json
+google-credentials*.json
+
+/tournament/credentials.csv
+/tournament/runs/
+/tournament/results/
+/support/runtime/logs/
+/support/runtime/runlogs/
+/support/runtime/gibbs/replays/
