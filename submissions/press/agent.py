@@ -127,6 +127,8 @@ class Model:
     W_TURN_PROG, W_TURN_THREAT = 0.25, 0.75
     GOAL = 2.0
     BACKPASS = -1.6             # our goalie handles it: indirect free kick (D5)
+    OWN_BOX_RISK = 1.0          # penalty for a kick from outside our box that ends inside it
+    OWN_BOX_PATH = True         # ...also when only its path (if missed) runs into our box
     # race -> probability: p = sigmoid((margin - M0 - M_T * t) / S), margin in
     # cycles, t = the ball's flight time. Reach estimates and kick noise both
     # drift with flight time, so long balls must win by more (D7: calibrated
@@ -369,6 +371,23 @@ class Model:
         out = (kind >= 2) & (last < np.minimum(t_us, t_opp))
         ev = np.where(out, np.where(kind == 3, -self.GOAL,
                                     self.v_turn(X[k, last], Y[k, last])), ev)
+        if self.OWN_BOX_RISK:
+            # league replay: a pass to our deep guard ran past him, our keeper
+            # picked it up (back-pass) and the indirect free kick was scored.
+            # A ball that ends up in our own box is never worth that risk.
+            ph = self.phys
+            ex, ey = X[k, ui], Y[k, ui]
+            in_box = (ex < ph.our_pen_x) & (np.abs(ey) < ph.pen_half_w)
+            if self.OWN_BOX_PATH:
+                # traces: every back-pass came from a pass the model was sure
+                # of (p = 1.0) that ran past its receiver to our keeper, so
+                # judge the whole path, not just the expected receive point
+                tt = np.arange(X.shape[1])[None, :]
+                on_path = (tt <= last[:, None]) & (X < ph.our_pen_x) & (np.abs(Y) < ph.pen_half_w)
+                in_box = in_box | on_path.any(axis=1)
+            started_out = not (self.bx < ph.our_pen_x and abs(self.by) < ph.pen_half_w)
+            if started_out:
+                ev = np.where(in_box, ev - self.OWN_BOX_RISK, ev)
         aux = {"ux": X[k, ui], "uy": Y[k, ui], "t": t_us, "lose": lose,
                "pass": ~goal & ~out & (j_us >= 0) & (t_us < BIG)}
         if self.keeper.n:
@@ -457,6 +476,8 @@ class Agent1(StarterAgent):
     WIDTH = 1.3                 # S18: in possession, supporters' anchors spread by this factor
     WIDE_PASSES = False         # S19: pass options into the wide channels near their byline
     DEFEND_SPRINT = True        # S21: defenders run back at full power with the ball in our half
+    THROUGH_BALLS = True        # S22: passes into the space behind a high defensive line
+    CUTBACK_BLOCK = True        # S23: near our byline, block the pass back to the penalty spot
     DRIBBLE_LOSS_AT = "end"     # S6: where a failed dribble is charged: "end" or "start"
 
     # --- VARIANT CONFIG (generated: variant press) ---
@@ -579,6 +600,23 @@ class Agent1(StarterAgent):
                 for spd in (ph.ball_speed_max,
                             min(ph.ball_speed_max, max(1.2, (dist + 3.0) * (1.0 - ph.ball_decay)))):
                     out.append(("pass", Vector2D(tx, ty), spd, ang, 0 if spd <= one else 2))
+
+        # S22: through balls. The best league teams defend high (their deepest
+        # outfield player ~10-14 m into their half); a ball into the space
+        # behind the line for a runner who is onside now is how ABHINAV scored
+        # against Devansh. The race decides whether our runner gets there.
+        if self.THROUGH_BALLS and m.bx > -10.0 and m.offside_x < ph.half_len - 12.0:
+            for depth in (5.0, 10.0):
+                tx = min(m.offside_x + depth, ph.half_len - 6.0)
+                for ty in (-10.0, 0.0, 10.0):
+                    dist = math.hypot(tx - m.bx, ty - m.by)
+                    if dist < 8.0:
+                        continue
+                    ang = math.degrees(math.atan2(ty - m.by, tx - m.bx))
+                    one = one_touch(ang)
+                    for spd in (ph.ball_speed_max,
+                                min(ph.ball_speed_max, max(1.2, (dist + 2.0) * (1.0 - ph.ball_decay)))):
+                        out.append(("pass", Vector2D(tx, ty), spd, ang, 0 if spd <= one else 2))
 
         # S19: go round the outside: balls into the wide channels near their
         # byline, from where a cut-back (S3) is on
@@ -1117,6 +1155,13 @@ class Agent1(StarterAgent):
         else:
             k = min(8.0, 0.4 * L) / max(L, 1e-6)
         bpx, bpy = m.bx + to_gx * k, m.by + to_gy * k
+        if self.CUTBACK_BLOCK and abs(m.by) > 12.0 and m.bx < gx + 25.0:
+            # S23: ABHINAV scores by carrying to our byline and cutting the
+            # ball back to a runner near the penalty spot; block that lane
+            spot_x, spot_y = gx + 9.0, 0.15 * m.by
+            vx, vy = spot_x - m.bx, spot_y - m.by
+            n = max(math.hypot(vx, vy), 1e-6)
+            bpx, bpy = m.bx + vx / n * 3.0, m.by + vy / n * 3.0
         if self.MARK_TIGHT:
             # S12: their goals come from receivers near our goal; mark those
             # first, and don't spend a player blocking a lane 30 m+ from goal

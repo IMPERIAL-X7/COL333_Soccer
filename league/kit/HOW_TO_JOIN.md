@@ -35,9 +35,9 @@ From your assignment project root, in the environment you use for the assignment
    form with items 2–4. The site health-checks your bot before accepting it. To update your bot later, submit the
    form again: your newest entry replaces the old one.
 
-**Faster (recommended):** VS Code tunnels add ~300-500 ms to every decision, so matches crawl and your bot gets cut
-off. If the host invites you to their **Tailscale** network, install Tailscale, run `tailscale ip -4`, and register
-`http://<that 100.x.y.z IP>:5000` instead. That's a direct P2P link, with no port forwarding needed.
+**Faster (strongly recommended): Tailscale.** VS Code tunnels add ~300-500 ms to every decision, so your bot misses
+the 1 s deadline and its players freeze. Follow **`TAILSCALE.md`** (10 minutes, once): share your laptop with the host
+over Tailscale and register `http://<your 100.x.y.z address>:5000` instead. No port forwarding needed.
 
 Keep the server and the port forward running whenever you want to play. If VS Code restarts, the forwarded address
 may change: submit the form again with the new one.

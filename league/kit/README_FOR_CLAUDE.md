@@ -62,6 +62,7 @@ Then the student, in VS Code: **Ports** panel → **Forward a Port** → `5000` 
 Port 5000 taken? Use another port in both the command and the forward.
 
 ### 5b. Faster alternative (recommended): a direct P2P link with Tailscale
+(Full step-by-step for the student, including sharing the laptop with the host: `TAILSCALE.md`.)
 A VS Code tunnel relays every request through Microsoft's servers. That's ~300-500 ms per decision, so a match takes
 ~10 minutes and the bot gets cut off. If the league host has invited the student to their **Tailscale** network
 (tailnet), use that instead: it's a direct, encrypted laptop-to-laptop link of a few ms.

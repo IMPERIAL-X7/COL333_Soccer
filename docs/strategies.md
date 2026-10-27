@@ -179,3 +179,56 @@ lost 0–1 to mridul_harsh (v5). Goals 1–5. On-target shots **1 vs 11**, despi
 
 **Round 15 (S21):** vs HELIOS: base 0-1-13, 7–38 (−2.21, 14 valid) · **S21 0-0-16, 4–34 (−1.88)**; vs our press bot: base 5-1-2,
 8–3 · **S21 4-4-0, 9–2 (unbeaten)**. Fewer goals against in both; **kept, submissions rebuilt.**
+
+## Learning from other teams (10 league replays, `tools/team_style.py`)
+| Team | W-D-L | possession | in their third | shots/match | avg x in attack | turnovers/match |
+|---|---|---|---|---|---|---|
+| ABHINAV_TANAY | 3-0-0 | 70 % | 30 % | 3.0 | +3.4 | 14.7 |
+| Devansh_Hardik | 3-0-0 | 70 % | 25 % | 3.7 | −2.4 | 15.3 |
+| Soham_Shoubhit | 1-0-1 (4–0 twice) | 45 % | 53 % | 4.0 | +12.2 | 6.0 |
+| **us** | 0-1-3 | 55 % | 16 % | **0.2** | **−7.0** | 16.8 |
+Winners shoot 3–4 times a match from 13–15 m (their goals: a 12–17 m pass, then a shot from inside the box) and play
+higher up the pitch. Our shot model (a perfect-keeper race) almost never shoots; that was right against HELIOS's own
+keeper, but student teams all use the framework keeper, which on-target hard shots beat ~88 % of the time.
+**Round 16** re-tests S1 (calibrated shooting), and S1 + push-up 22 m, against HELIOS, our press bot and the starter.
+
+## League replay: us vs Devansh_Hardik (lost 0–1) and Devansh vs ABHINAV (1–1)
+- **Our goal conceded was a back-pass.** Cycle 128: our #2 played the ball from (−31, 4) toward our own goal, almost
+  certainly a pass to the box guard 10 m out; it ran past him, our keeper collected it (back_pass_l), and the indirect
+  free kick inside our box was scored at cycle 156. The keeper couldn't legally handle it. → **own-box safety**: a kick
+  from outside our box that would be received or stop inside it gets a large penalty (`OWN_BOX_RISK`).
+- The first pass after our kick-off went out to the left touchline and was lost (seen, not yet fixed).
+- **The two best teams defend high** (deepest outfield player ~10–14 m into their half) and score from ~13 m: Devansh
+  from a quick counter (30 cycles after a midfield turnover), ABHINAV from a long ball over Devansh's high line to a
+  runner. Our S3 box passes are clamped in front of the offside line, so we never play that ball. → **S22 through
+  balls**: when their line is high, passes 5 and 10 m behind it in three channels, for teammates onside now.
+- **Round 16:** calibrated shooting (S1) failed again, also against the press bot (1-3-4 vs 1-6-1): when we rarely
+  reach shooting positions, shooting more often doesn't help; **chance creation** is the bottleneck.
+
+| # | Strategy | Kind | Status |
+|---|---|---|---|
+| — | **Own-box safety** (`OWN_BOX_RISK = 1.0`) | risk model | **kept** (with S22) |
+| S22 | **Through balls behind a high line** | extra pass options | **kept** |
+
+**Round 16 (S1 again):** base vs HELIOS 1-0-11, 3–25 · press 1-6-1 · starter 4-0-0, 12–0; S1 0-0-12 / 1-3-4 / 4-0-0 (8–0);
+S1 + push-up 22 m 1-2-9 / 2-2-4 / 3-1-0. Neither kept.
+**Round 17:** base vs HELIOS 0-3-9, 5–26 (−1.75), press 1-4-3 (10 points in all) · own-box safety 0-0-12, 3–27 / 3-4-1, 6–4
+(13) · **own-box safety + S22 2-1-9, 8–26 (−1.50) / 3-1-4, 5–6 (17 points)**. Most goals vs HELIOS and the most points.
+**Both kept; submissions rebuilt.**
+
+## vs ABHINAV_TANAY (lost 0–2, 0–2; ABHINAV 5-1-0 over 6 replays)
+- **How ABHINAV scores against us:** 3 of 4 goals = a wing attack to our byline (e.g. its #3 at (47.6, −28.5)) and a
+  **cut-back / low cross** to a runner finishing from 5–10 m; we had 2–3 players in the box but nobody in the passing lane.
+  The 4th goal: an indirect free kick from **another back-pass**.
+- **Back-passes, from our traces (round 17):** almost every one came from a **pass the model was sure of (p = 1.0)**, from
+  10–35 m out toward a teammate, that ran past him all the way to our keeper. The own-box safety only checked the
+  expected receive point (outside the box), so it never fired. → **path safety**: penalise a pass whose *path* runs into
+  our box (`OWN_BOX_PATH`).
+- **S23 block the cut-back** (`CUTBACK_BLOCK`): with the ball wide (|y| > 12) within 25 m of our goal line, the blocking
+  defender stands 3 m from the ball on the line to our penalty spot, closing the pass ABHINAV scores with.
+- Round 18 tests base vs path safety vs path safety + S23 (12 vs HELIOS + 8 vs press each).
+
+**Round 18 (12 vs HELIOS + 8 vs press):** base 0-1-11 (2–25) / 2-3-3 (7–5), 3 back-passes, 10 points · path safety 0-1-11 (6–26) /
+2-2-4, 1 back-pass, 9 · **path safety + S23 0-1-11 (3–24) / 2-4-2 (5–5), 1 back-pass, 11 points**. Path safety cuts back-passes
+(each one an indirect free kick in our box); S23 targets ABHINAV's cut-back, which neither test opponent uses, and costs
+nothing. **Both kept (`OWN_BOX_PATH`, `CUTBACK_BLOCK`); submissions rebuilt.**
