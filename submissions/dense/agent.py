@@ -456,6 +456,7 @@ class Agent1(StarterAgent):
     DEPTH3_K = 4                # S17: passes expanded at the third ply, per second-ply node
     WIDTH = 1.3                 # S18: in possession, supporters' anchors spread by this factor
     WIDE_PASSES = False         # S19: pass options into the wide channels near their byline
+    DEFEND_SPRINT = True        # S21: defenders run back at full power with the ball in our half
     DRIBBLE_LOSS_AT = "end"     # S6: where a failed dribble is charged: "end" or "start"
 
     # --- VARIANT CONFIG (generated: variant dense) ---
@@ -856,7 +857,13 @@ class Agent1(StarterAgent):
                     target = Vector2D(floor, target.y())
                     role += "+line"
             note(agent, role)
-        Action.go_to_point(agent, target, max_dash_power=self.dash_power(agent))
+        power = self.dash_power(agent)
+        if self.DEFEND_SPRINT and not attacking and m.bx < 0.0:
+            # S21: replays showed the box guard a median 25 m from goal when
+            # their attack arrived (in position 33% of the time), jogging back
+            # at stamina-saving pace; a goal costs more than tired legs
+            power = 100.0
+        Action.go_to_point(agent, target, max_dash_power=power)
         Action.go_to_point(agent, Tools.home_position(agent))
 
     def tackle_direction(self, agent, m):

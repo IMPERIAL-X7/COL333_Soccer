@@ -175,4 +175,7 @@ lost 0–1 to mridul_harsh (v5). Goals 1–5. On-target shots **1 vs 11**, despi
 
 | # | Strategy | Kind | Status |
 |---|---|---|---|
-| S21 | **Sprint back to defend**: with the ball in our half and the opponent on it, defensive runs use full power | transition defence | testing (vs HELIOS and press) |
+| S21 | **Sprint back to defend**: with the ball in our half and the opponent on it, defensive runs use full power | transition defence | **kept** |
+
+**Round 15 (S21):** vs HELIOS: base 0-1-13, 7–38 (−2.21, 14 valid) · **S21 0-0-16, 4–34 (−1.88)**; vs our press bot: base 5-1-2,
+8–3 · **S21 4-4-0, 9–2 (unbeaten)**. Fewer goals against in both; **kept, submissions rebuilt.**
