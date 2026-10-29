@@ -425,3 +425,61 @@ harshit_vijeta matches are partial (241 and 66 frames) and were ignored.
   the next cycle their tackle met his kick and the ball flew +33° (right, wide). The race lets nobody touch the ball
   during a wind-up (D9 off) → **S40 quick kick** (`QUICK_KICK`): with an opponent within 2.5 m of the ball, only
   one-touch kicks. Round 27 (head to head, traced).
+
+## All league replays together (20 full matches of ours; 29 Oct morning)
+- **vs ABHINAV (4 matches, all 0–2):** 46–60% possession but the ball in their third only 1–12% of the time, 0 time
+  in their box, 0 shots. With the ball deep in our half (x < −10), ABHINAV had **3.35 of 4 outfielders in our half**;
+  their last outfielder at x −1.6 — ~50 m of empty space behind. Our passes from there: short (< 12 m) kept 61%,
+  12–25 m 79%, only 16 long balls in 4 matches. Through balls were generated only for ball x > −10 → **S41 deep
+  through balls** (`DEEP_THROUGH`): their line high (< x 10), balls 5–22 m behind it from anywhere.
+- **Goals against (19):** 9 (47%) began with the ball won within ~35 m of our goal, scored in 5–53 cycles with 0–2
+  passes; 9 from midfield regains after 65–259 cycles; 1 deep in their half. → S33, S40, S41.
+- **Our attacks reaching their third (113):** 54% ended with the ball taken off us at once (within 3 m and 5
+  cycles), 17% intercepted, 7% a goal. Of the instant losses: 31 slow touches (dribble/hold — 24 on the first or
+  second touch after receiving) and 28 kicks blocked at once. The model prices a loss in their third at ~−0.02
+  (v_turn) though opponents then score ~9% → S30 (flat turnover cost) re-tested head to head.
+- Round 25 (head to head, 6 of 9 each; control +0.11 GD/match): S34 role stamina +0.67, S29 +0.33, S29+S35 +0.33,
+  S36 −0.17, all four −0.83 (S36 suspected). Round 28 queued: S30, S41, S33.
+**Round 25 final (9 each, head to head vs cur_v1):** control 4-2-3, 7–6 (+0.11) · **S34 role stamina 6-1-2, 12–5 (+0.78)** ·
+S29 4-2-3, 6–5 (+0.11) · S29+S35 3-2-4, 4–4 (0.00) · S36 1-5-3, 3–5 (−0.22) · all four 1-4-4, 3–8 (−0.56).
+**S34 goes into the candidate; S29, S35, S36 do not** (no better than the control).
+
+## 22 random league matches between other teams (`rcg_files/randoms/`)
+- Winners: ABHINAV 2-0 (6–0), garv_fenil 2-0 (5–0), Daksh_Fadeel 2-0 (3–0), Aradhya, mridul. Their goals: final ball
+  13–27 m, the scorer keeps it 0–25 cycles, shots from 13–17 m.
+- **26 goals by the strong teams: 16 from a ball from wide to a central attacker** (passer at |y| 15–30, x 18–47 →
+  receiver at |y| < 13, x 31–47, a first-time or one-touch shot from 10–16 m), 5 solo goals right after a high win
+  (x > 27), 4 through balls.
+- **With the ball wide in their third**, the share moved into the middle (x > 30, |y| < 13) next: garv 19%, Daksh 13%,
+  Devansh 9%, ABHINAV 7% — **us 5% (109 cases), and we lose it 42%**. Our box presence when the ball is in their
+  third was 0.1 players (top teams 0.5–0.7): runners arrive late (they jog under the S31 reserve). S35 (sprint into
+  the box) was neutral head to head; the cut-back targets already exist (S3 scoring spots).
+**Round 26 (9 each, head to head vs cur_v1):** control 4-2-3, 5–5 (0.00) · S37 alone 2-4-3, 5–7 (−0.22) · S38 alone 3-1-5,
+6–7 (−0.11) · **S37 + S38 6-2-1, 12–2 (+1.11)**. Only together: man-marking drops the guard and blocker, and the high
+safety keeps the team close enough for the marking to hold. **Both go into the candidate** (checked again in the final
+run vs the press bot and HELIOS).
+**Round 27 (S40 quick kick, 9 head to head, traced):** 2-4-3, 6–7 (−0.11) — neutral. Mechanism as intended (13 of 14 shot
+decisions one-touch), shots on target 15 v 15. Left out of the candidate.
+**Round 28 (9 each, head to head vs cur_v1):** S41 deep through balls 4-3-2, 7–5 (+0.22) · S30 turnover cost 2-7-0, 5–3
+(+0.22) · S33 box panic 2-5-2, 6–7 (−0.11). S41 targets high-pressing teams (rarely triggers vs our own bot) and S30
+matches the calibration evidence: **both into the candidate**, checked as a whole; S33 out.
+**Round 29 (S42 cut-back runs, 9 head to head):** 1-2-6, 4–10 (−0.67) — rejected (sprinting into the box from wide
+left us open behind).
+
+**Round 30 — final check of candidate v2** = current + S34 + S37 + S38 + S41 + S30: v2 vs cur_v1 (12), and v2 and the
+current build each vs the press bot (6) and HELIOS (6), interleaved.
+**Round 30 (final check of v2):** v2 vs cur_v1 4-5-3, 11–8 (+0.25); vs press v2 3-2-1 (+0.33) / current 2-3-1 (+0.17);
+**vs HELIOS v2 0-0-6, 0–15 (−2.50) / current 1-0-5, 3–9 (−1.00)**. The head-to-head gains did not carry over: HELIOS
+scores with passes into our box, and man-marking drops the box guard whenever the ball is 30 m+ out. Overfitting to
+our own style — v2 rejected as is. Round 31: v3 = v2 without S37/S38; v4 = v2 with man-marking only 45 m+ out.
+**Round 31:** v3 (no S37/S38) vs HELIOS 0-1-5, 3–12 (−1.50), press 3-0-1, head to head 1-1-2; v4 (man-marking 45 m+ only)
+vs HELIOS 0-1-5, **1–17**, press 2-1-1, head to head 0-1-3. **S37/S38 rejected** (HELIOS punishes them at any distance).
+Round 32: S34 alone vs the current build, both vs HELIOS, 9 each.
+**Round 32:** S34 alone vs HELIOS 0-4-5, 5–14 (−1.00) / current 1-1-7, 6–17 (−1.22), 9 each. **S34 kept** — the only late
+change that passed every check (head to head +0.78, HELIOS not worse, press fine in v3).
+
+## FINAL BUILD (29 Oct, ~08:00): `submissions/balanced/agent.py`
+Everything through round 18 + kick-fallback fix + new starter keeper + S24 (advanced keeper) + `GK_DELAY = 3` with the
+keeper-area rule + S31 stamina reserve + **S34 role stamina**. All other late switches are in the code but off.
+Smoke 6 vs the press bot 1-1-4 (in its usual range), no cuts or forfeits, max CPU 6%; tournament self-test PASS
+(worst round trip 59 ms vs the 1000 ms deadline). `report.txt` updated (101 lines ≤ 86 chars, < 2 pages).

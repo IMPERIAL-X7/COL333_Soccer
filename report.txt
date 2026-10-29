@@ -24,8 +24,12 @@ t = flight time: the margin grows with flight because reach errors and kick nois
 accumulate. Outcomes: goal (GOAL = 2), out (their restart), turnover (V_turn at the
 interception), the ball ending in or running through our own box (risk penalty; our
 keeper picking it up is a back-pass, -1.6), or success (value at the reception point).
-Keepers cannot dash backwards, so an advanced keeper (6 m+ off his line) gets 2 extra
-cycles in the shot race and we may shoot from 45 m.
+Shots: on-target shots scored 73-93% against every keeper in our replays while the
+race (an instant, perfect keeper) rated nearly all of them ~0, so the keeper's reach
+gets 3 cycles of reaction delay - but only where he must move: a ball through his
+catch area (+1 m) is saved at once, so we aim away from him. Keepers cannot dash
+backwards: an advanced keeper (6 m+ off his line) gets 2 more cycles and we may shoot
+from 45 m.
 
 2. Search: depth-2 expectimax
 Ply 1 scores all kicks in one numpy batch (kicks x cycles x players). Ply 2 expands
@@ -51,43 +55,48 @@ formation slot pushed 14 m up and spread 1.3x wide (V(spot) x lane openness, min
 crowding); in their half they fill the scoring spots by shot chance x reachability,
 greedily, deepest player kept back. In defence one player guards the zone 10 m in
 front of our goal, one blocks the ball-goal line (near our byline: the cut-back lane
-to the penalty spot), the rest mark goal-side, all sprinting while the ball is in our
-half. Tackle if tackle_probability >= 0.8 and we are within 135 deg of the carrier's
-facing (not from behind); the direction is a small search: 13 directions within +-90
-deg of our body (half force at 90), each scored as a kick. If a kick cannot be
-executed in time the framework falls back to our next action: hold, and only then
-clear.
+to the penalty spot), the rest mark goal-side. Stamina: our players spent 18-32% of
+league matches at the stamina floor, where effort and recovery decay for the rest of
+the half. Below a reserve (attackers 5000, defenders 3000, of 8000: defenders need no
+burst for a late goal) off-ball runs jog unless the ball is within 30 m of our goal;
+nobody sprints below 2900. Tackle if tackle_probability >= 0.8 and we are within 135
+deg of the carrier's facing (not from behind); the direction is a small search: 13
+directions within +-90 deg of our body (half force at 90), each scored as a kick. If a
+kick cannot be executed in time the framework falls back to our next action: hold, and
+only then clear.
 
 5. Time budget
 CPU per decision = share x remaining budget / remaining cycles (on-ball share 6x),
-capped well under the 1 s wall clock; ply 2 is anytime and stops when the allowance is
-spent. A match uses 15-40% of the 75 s budget; with the budget cut to 25 s (a 3x
-slower machine) no decision was cut off.
+capped under the 1 s wall clock; ply 2 is anytime. A match uses 15-40% of the 75 s
+budget; at 25 s (a 3x slower machine) no decision was cut off.
 
 6. Experiments and what the replays taught us
-Changes were A/B tested in interleaved batches of 12-32 matches vs the provided HELIOS
-agent and vs our own pressing variant; noise is large (the same agent's 16-match runs
-ranged -1.25 to -2.62 GD/match). Results (GD/match vs HELIOS): starter -7.33 | depth-1
--2.00 | depth-2 -1.67 | + the fixes and strategies below -1.6 to -1.8. vs the starter
-6-0-0 (22-1). We joined replays with our decision traces to find what to change:
-- 26% of goals conceded followed our fouls, all tackles from behind -> the angle rule;
-  scored tackle directions.
-- Success was over-predicted, more the longer the ball flew -> the flight-time margin.
-- 60% of the ball but 9% of it in their third -> push up in possession, attack the
-  box, width (goals x3).
-- 104 of 118 HELIOS goals came from a 23 m pass into our box, empty at half of them ->
-  a box guard.
-- Passes rated p = 1.0 ran past their receiver to our keeper (indirect free kicks) ->
-  own-box path risk.
+A/B tests: interleaved batches of 12-32 matches vs the provided HELIOS agent and our
+own pressing variant (noise is large: one agent's 16-match runs ranged -1.25 to -2.62
+GD/match). GD/match vs HELIOS: starter -7.33 | depth-1 -2.00 | depth-2 -1.67 | + fixes
+-1.6 to -1.8 | + shot model and stamina -0.89. vs the starter 6-0-0 (22-1). Replays
+joined with our decision traces showed what to change:
+- 26% of goals against followed our fouls (tackles from behind) -> the angle rule.
+  Success over-predicted, more for long flights -> the flight-time margin. 60% of the
+  ball, 9% of it in their third -> push up, attack the box, width (goals x3). 104 of
+  118 HELIOS goals came from a 23 m pass into our box -> a box guard. Passes rated
+  p=1 ran past their receiver to our keeper -> own-box path risk.
 - League replays of the best student teams: they defend high, so through balls; one
   scored with cut-backs from our byline -> block that lane. A kick that could not be
   executed in time fell through to our last action, clear() -> hold first.
 - HELIOS converts about half its attacks that reach 20 m from our goal; what decides
-  it is our nearest defender at the moment of reception (< 1.5 m: 14%, 3 m+: 55%), not
-  at the pass. Our final balls score 12% to a standing receiver and 73% to one running
-  8-15 m onto it.
-Did not work: high press; high line; counter-press; tight marking; deeper search
-(depth 3); denser or sparser sampling; a data-fitted shot model (selection bias);
-closing down the shooter; risk-averse dribbling; two box guards; a compact 10-13 m
-block like the top student teams (better ball-winning, fewer goals); a wing-channel
-runner; an extra pass margin in our own third.
+  it is our nearest defender at the moment of reception (< 1.5 m: 14%, 3 m+: 55%).
+- A pressing team kept 3.35 of 4 field players in our half when we had the ball deep;
+  47% of league goals against began with the ball lost within 35 m of our goal.
+Late ideas were first tested head to head against a frozen copy of our bot (a control
+arm, the bot vs itself, read 0.00 to +0.11 GD/match). Man-marking every receiver plus
+a safety within 25 m of the ball won +1.11 there, but lost 0-15 in 6 matches vs
+HELIOS, which scores with passes into our box once the guard is gone: gains against
+our own style did not transfer, so every change was also checked against HELIOS and
+our pressing variant. Role-based stamina passed both (+0.78 head to head; -1.00 vs
+-1.22 against HELIOS) and was kept.
+Did not work: high press; high line; counter-press; tight or one-to-one marking; a
+safety near the ball; deeper search (depth 3); denser or sparser sampling; a fitted
+shot model (selection bias); closing down the shooter; risk-averse dribbling; two box
+guards; a compact 10-13 m block like the top student teams; defending from the
+predicted reception point; sprint runs into the box; one-touch kicks under pressure.

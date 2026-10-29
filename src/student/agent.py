@@ -518,12 +518,14 @@ class Agent1(StarterAgent):
     THROUGH_BALLS = True        # S22: passes into the space behind a high defensive line
     CUTBACK_BLOCK = True        # S23: near our byline, block the pass back to the penalty spot
     COMPACT_ATT = 0.0           # S25 (rejected, rounds 20+22): in possession, supporters' anchors within this x of the ball
+    CUTBACK_RUN = False         # S42: ball wide in their third: runners sprint to the central cut-back spots
+    DEEP_THROUGH = False        # S41: their line high (< x 10): through balls 5-22 m behind it from anywhere
     QUICK_KICK = False          # S40: an opponent within 2.5 m of the ball: one-touch kicks only (no wind-up)
     HIGH_SAFETY = False         # S37: attacking in their half, the safety stays within SAFETY_GAP of the ball
     SAFETY_GAP = 25.0
     MAN_MARK = False            # S38: ball > MAN_MARK_DIST from our goal: every non-carrier opponent marked, no guard/blocker
     MAN_MARK_DIST = 30.0
-    ROLE_STAMINA = False        # S34: defenders (#2, #3) keep a smaller reserve than the attackers
+    ROLE_STAMINA = True         # S34 (kept: head to head +0.78, vs HELIOS -1.00 vs -1.22): defenders keep a smaller reserve
     STAMINA_RESERVE_DEF = 3000.0
     ATTACK_BURST = False        # S35: in their half, the box runners sprint (spend the attackers' reserve)
     BOX_SPACE = False           # S36: box runners prefer scoring spots with no opponent standing on them
@@ -689,8 +691,12 @@ class Agent1(StarterAgent):
         # outfield player ~10-14 m into their half); a ball into the space
         # behind the line for a runner who is onside now is how ABHINAV scored
         # against Devansh. The race decides whether our runner gets there.
-        if self.THROUGH_BALLS and m.bx > -10.0 and m.offside_x < ph.half_len - 12.0:
-            for depth in (5.0, 10.0):
+        deep = self.DEEP_THROUGH and m.offside_x < 10.0
+        if self.THROUGH_BALLS and (m.bx > -10.0 or deep) and m.offside_x < ph.half_len - 12.0:
+            # S41: vs ABHINAV's press (3.35 of 4 outfielders in our half, their
+            # last man at x -1.6 when we had it deep) the space is behind them,
+            # and these balls were never generated from our own half
+            for depth in ((5.0, 10.0, 15.0, 22.0) if deep else (5.0, 10.0)):
                 tx = min(m.offside_x + depth, ph.half_len - 6.0)
                 for ty in (-10.0, 0.0, 10.0):
                     dist = math.hypot(tx - m.bx, ty - m.by)
@@ -1059,6 +1065,9 @@ class Agent1(StarterAgent):
             if self.ROLE_STAMINA and me in (2, 3):
                 # S34 (user): defenders need no reserve for a late burst at goal
                 reserve = self.STAMINA_RESERVE_DEF
+            if self.CUTBACK_RUN and attacking and role == "box" and abs(m.by) > 14.0 and m.bx > 18.0:
+                urgent = True       # S42: arrive in time for the cut-back
+                power = 100.0
             if self.ATTACK_BURST and attacking and m.bx > 10.0 and role == "box":
                 # S35 (user): the attackers' saved energy is for this: a
                 # sprint into the box when we are attacking
@@ -1247,6 +1256,11 @@ class Agent1(StarterAgent):
         lane = _sig(m.lane_margin(np.full_like(sx, rx), np.full_like(sy, ry), sx, sy).min(axis=-1)) \
             if m.opps.n else np.ones_like(sx)
         score = m.best_shot_from(sx, sy) * lane
+        if self.CUTBACK_RUN and abs(m.by) > 14.0 and m.bx > 18.0:
+            # S42: 16 of 26 goals by the strong league teams came from a ball
+            # from wide to a central attacker 10-16 m out; we moved the ball
+            # from wide into the middle 5% of the time (garv 19%)
+            score = score * (1.0 + np.clip(1.0 - np.abs(sy) / 8.0, 0.0, 1.0))
         if self.BOX_SPACE and m.their_field.n:
             # S36 (user, league replays): attackers get pinned by markers;
             # rotate to the spots nobody is standing on
