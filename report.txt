@@ -1,4 +1,4 @@
-<NAME 1> (<ENTRY NUMBER 1>), <NAME 2> (<ENTRY NUMBER 2>)
+Tejasvi Shrivastava (2024CS10582), Yashwardhan Singh Chaudhary (2024CS10300)
 
 COL333 Assignment III - Game Playing AI: Agent1
 
