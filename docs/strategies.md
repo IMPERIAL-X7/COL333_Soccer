@@ -232,3 +232,196 @@ S1 + push-up 22 m 1-2-9 / 2-2-4 / 3-1-0. Neither kept.
 2-2-4, 1 back-pass, 9 · **path safety + S23 0-1-11 (3–24) / 2-4-2 (5–5), 1 back-pass, 11 points**. Path safety cuts back-passes
 (each one an indirect free kick in our box); S23 targets ABHINAV's cut-back, which neither test opponent uses, and costs
 nothing. **Both kept (`OWN_BOX_PATH`, `CUTBACK_BLOCK`); submissions rebuilt.**
+
+## Piazza clarifications and the new starter (28 Oct)
+- **Starter commit b990c80 "Keeper bugfix"**: the provided keeper now distributes with safe passes and stands at the
+  near corner of the box at restarts. Copied into `src/decision_makers/` and the league engine (`league/src/...`).
+- **kick() fallback runs (Piazza @32)**: when a kick can't meet `accept_late` it returns false and the proxy runs the
+  next action. Our `execute()` ended with `Action.clear`, so a failed kick booted the ball away (the "ball thrown far
+  away at kick-off" moment in league replays). Now: `hold` first, `clear` only as the last resort. Submissions rebuilt.
+- **Back-pass catches are intended**: keep the back-pass penalty and own-box path safety.
+- **Keepers can't dash backwards** (`min_dash_power` 0): an advanced keeper is slow to recover, so a long shot past him
+  is a real chance. → **S24** (`GK_BACK_DELAY`, `KEEPER_OUT`): when their keeper is more than 6 m off his line, add
+  cycles to his reach in the shot race and allow shots from up to 45 m.
+- **Scoring is best-of-3 series per TA bot**: one bad match doesn't decide a series, so a draw-heavy, low-variance bot
+  is fine; avoid pure gambles.
+- **Tackles**: sideways at half force, backward none. Our tackle-direction search already scores directions by race.
+
+**Round 19 (16 vs HELIOS each, interleaved):** base 0-1-15, 4–38 (−2.12) · **S24 1-1-14, 7–40 (−2.06)**. Close, but more goals and the attacking option: **S24 kept (`GK_BACK_DELAY = 2`); submissions rebuilt.**
+
+## Good teams vs good teams (20 league replays, `tools/phases.py`)
+New replays: Kanav vs Aradhya (1–3), Kanav vs ABHINAV (0–2, 2–0), Aradhya vs us (1–0). Per team, medians:
+
+| | Devansh (+2.3 GD/m) | ABHINAV (+1.0) | Aradhya (+1.5) | **us (−1.2)** |
+|---|---|---|---|---|
+| ball wins per match: own / middle / their third | 4.0 / 7.2 / 7.0 | 4.4 / 5.8 / 5.2 | 5.0 / 3.5 / 3.5 | **7.3 / 5.7 / 1.6** |
+| where they lose the ball (x, own frame) | +26.9 | +17.2 | +15.9 | **−13.2** (6.0 per match in our third, 2.9 in our box) |
+| defending, ball in midfield: deepest / most advanced field player | −6 / +5 | −7 / +7 | −18 / +1 | **−24 / 0** (24 m long; theirs 11–13 m) |
+| in possession, ball in midfield: team length | 13.6 m | 16.0 m | 21.6 m | **21.5 m** (42 m in their third) |
+| gap from our front man to their last defender | 18.7 m | 9.8 m | 24.2 m | **3.1 m** (stands on their line) |
+| spells reaching the box / ending in a shot | 45% / 18% | 38% / 15% | 19% / 19% | **6% / 1.4%** |
+| median shot distance | 13.7 m | 13.2 m | 13.9 m | **28.6 m** |
+
+- **How they defend good attacks:** a compact block (11–13 m) that **steps up with the ball** in midfield and wins it there;
+  only in their own third do they drop everyone back. They do not press harder (nearest defender ~6–8 m, as ours).
+- **How they score:** 10 of Devansh's 15 goals and 7 of ABHINAV's 12 start from **winning the ball in our half of the pitch**
+  (their attacking half); a high win becomes a shot in a median 7 cycles (Devansh). Build-ups are short: 2–3 passes, a
+  20–40 m forward ball from midfield to a forward at the box edge, a shot from 5–12 m.
+- **How we concede:** 4 of the 8 goals against us here began with the ball won 7–17 m from our goal (passes out of
+  defence intercepted, tackles lost in our box).
+- → **S25 compact shape**: `COMPACT_ATT` (supporters' anchors within C m of the ball's x in possession) and `COMPACT_DEF`
+  (defending outside our third, nobody but the box guard deeper than ball x − C). Round 20 tests base / attack 10 m /
+  defence 12 m / both, 12 vs HELIOS + 8 vs press each.
+
+## Learning from our own matches (rounds 19–20: 57 vs HELIOS, 38 vs the press bot)
+- **How HELIOS scores:** 71 of its 121 goals start from winning the ball in our half; median 1 pass, 58 cycles. Of the
+  104 goals that follow straight from one of our losses: 40 began in our third, 34 in midfield, 17 in our box, 13 in
+  theirs. Half follow an **intercepted pass** (26 forward, 24 back/sideways), 23 a loose ball, 13 a tackle.
+- **The framework keeper's restart kick** (new starter): 11 of those 104 are the same kick from (−34, ±19) at 2.5,
+  cut out 30–37 m away. The keeper and set plays are framework code (identical for every team, not in `agent.py`), so
+  this is not ours to fix.
+- **Calibration of "sure" passes** (479 traced passes rated p ≥ 0.95): success 83% from our box, 94% from our third,
+  97–98% elsewhere; 92% with an opponent within 4 m of the line. Over-confident exactly where a loss is a chance against
+  us → **S26** (`OWN_THIRD_M`): extra race margin on kicks from our own third.
+- **How we score against HELIOS (28 goals):** 9 from the **same kick-off move**: back to #2 at (−12, −5), HELIOS presses
+  up, #2 plays a long ball into the left channel behind their midfield to #3 at about (+24, −22), #3 passes inside, #5
+  scores from 35–41. Most of the others also go down a wing, or come from a cut-back from the byline, or from a win
+  high up (7). Through balls behind a pressing line (S22) and width (S18) are what work.
+- Low-p dribbles (p < 0.5, 10% success) happen with an opponent already within 0.6–1.9 m, when every option is bad.
+
+**Round 20 (S25 compact shape; 12 vs HELIOS + 8 vs press per arm, interleaved, S24 on):**
+base 1-1-10, 9–28 (−1.58) / 2-5-1, 7–5 → 15 points · attack 10 m 0-2-10, 5–27 (−1.83) / 4-3-1, 5–2 → 17 ·
+defence 12 m 1-1-10, 4–23 (−1.58) / 2-3-3, 5–6 → 13 · **both 2-0-10, 9–24 (−1.25) / 3-2-3, 7–6 → 17**.
+"Both" is best against HELIOS (same goals scored, 4 fewer conceded) but within noise: **re-tested in round 22** against
+the base and with the round-21 winners before adopting.
+Replays back it up (vs HELIOS, base → both): median ball-win x −25.0 → −7.4; wins in our third 9.2 → 5.2 and in theirs
+1.1 → 2.2 per match; possessions 2.8 → 4.0 s with 1.72 → 2.67 passes; reaching the box 6% → 14%, ending in a shot
+5.5% → 8.0%. The top teams' pattern, and the goal difference agrees: **S25 kept (`COMPACT_ATT = 10`, `COMPACT_DEF = 12`);
+submissions rebuilt.** Round 22 still re-tests it with the round-21 winners.
+
+**Round 21 (S26, S27; compact off in every arm; 12 vs HELIOS + 8 vs press):** base 0-1-11, 9–31 (−1.83) / 2-4-2 → 11 points ·
+S26 0-1-11, 8–30 (−1.83) / 3-2-3 → 12 · S27 0-1-11, **1–30** (−2.42) / 1-5-2 → 9 · S26 + S27 0-0-12, 4–35 (−2.58) / 2-4-2 → 10.
+**S27 rejected**: a supporter sent to the wing is a passing option lost near the ball (goals 9 → 1); the kick-off move
+works because HELIOS has committed forward then, not in open play. **S26 no gain, left off.**
+
+## What decides a finish (all local replays vs HELIOS, rounds 19–22)
+Every attack whose ball gets within 20 m of goal, the ones that score vs the ones that are stopped:
+- **HELIOS against us: 749 such attacks, about half scored.** What decides it is our nearest man to the final receiver
+  **at the moment he receives**: < 1.5 m → 14% scored, 1.5–3 m → 33%, 3 m+ → 55–57%. Marking at the moment of the
+  pass makes no difference (43–63%, no trend), so the goals are lost while the ball is in flight; long passes from
+  30 m+ still score 48%. Our blocker, guard and markers all positioned from the ball's *current* position, chasing a
+  ball in the air → **S28 anticipation** (`ANTICIPATE`): while they will win the ball, defend from the predicted
+  reception point. Re-test S7 (close down within 25 m, 2 m from the ball) on top: arriving 2 m from the receiver as he
+  receives is the 14% bucket.
+- **Us against HELIOS: 198 attacks** (HELIOS gets 3.8× as many). What decides ours is **the receiver's run during the
+  final pass**: standing (0–3 m, ball to feet) 12.5%, 3–8 m 41%, **8–15 m 73%**. Scoring passes are longer
+  (18.6 vs 9.5 m) and from wider (|y| 18 vs 9). Our pass targets were receivers ± 3.5 m → **S29 lead passes**
+  (`LEAD_PASSES`): in their half, also 7 and 12 m ahead of each receiver toward goal.
+- Round 23 tests base / S28 / S28 + S7 / S29 (12 vs HELIOS + 8 vs press each).
+
+## Calibrating the evaluation from results (rounds 19–22 vs HELIOS)
+P(a team scores in a possession) by where the possession starts (that team's frame, 15 m bins, own goal → theirs):
+HELIOS 9.4 / 8.2 / 9.9 / 14.9 / 13.7 / 17.0 / 17.0% — it scores from anywhere; us 0.4 / 1.3 / 0.8 / 4.3 / 2.0 / 5.1 / 10.8%.
+At GOAL = 2, a turnover costs ≈ −0.19 near their goal, −0.3 in midfield, −0.34 near ours; `v_turn` said −0.02, −0.14,
+−1.0. The model saw losing the ball high as nearly free (50× cheaper than near our goal; really < 2×), so it took risky
+forward balls in their half that HELIOS counters from, and panicked near our goal. → **S30** (`W_TURN_BASE`): a flat
+turnover cost; arm s30f also flattens the slope (`W_TURN_THREAT` 0.75 → 0.4). Added to round 23.
+
+**Round 22 (S25 strength; 16 vs HELIOS + 8 vs press per arm):** off 1-1-14, 9–38 (−1.81) / 1-5-2 → 12 points ·
+10/12 m 0-0-16, 1–39 (−2.38) / 3-2-3 → 11 · 7/9 m 0-1-15, 3–33 (−1.88) / 4-1-3 → 14. Pooled with round 20 vs HELIOS
+(28 each): off 18–66 (−1.71), 10/12 m 10–63 (−1.89), and compact scores barely half the goals. Round 20's better
+ball-winning numbers did not turn into results: **S25 rejected (reverted to off); submissions rebuilt.**
+
+## League replays, 28 Oct evening (vs ABHINAV 0–2, vs Om 1–0 and 0–1): user-flagged frames
+- **Stamina.** Our field players spent 18% (vs ABHINAV) and 32% (vs Om) of the match at the stamina floor (~2450),
+  where the framework only lets them jog; HELIOS 0.1%, ABHINAV 1.7%. Below 2400 effort and recovery decay: our #2 ended
+  the Om match at effort 0.6, recovery 0.56. Already at cycle 131 we were 2000 below ABHINAV. The user's frames 340,
+  680, 1100 and the 0–1 goal vs Om (a 20 m dribble down our wing, two defenders jogging behind at stamina 2445) are
+  all this. Cause: S21 sprints at full power whenever the ball is in our half, at any stamina → **S31 stamina
+  reserve** (`STAMINA_RESERVE`, `STAMINA_FLOOR`): below the reserve, off-ball runs jog (~stamina_inc_max) unless the
+  ball is within 30 m of our goal; never sprint below the floor.
+- **Shots.** On-target shots (fast, heading inside the posts, < 30 m) score 73–93% against every keeper: ours vs
+  HELIOS 96/132, HELIOS vs ours 517/627, ours vs the press bot 81/97, Devansh 14/15. All teams use the same framework
+  keeper (our F1200/1310: it stood still at the near post while a cross-shot went in at the far post). We put 1.3
+  shots per match on target vs HELIOS's 6.3: the race shot model (instant, perfect keeper) rates nearly every shot
+  ~0. D10's keeper delay was rejected on 12 matches with an older bot → re-test `GK_DELAY` 3 and 5 in round 24.
+- Frame 250: a 50/50 loose ball, both players kicked in the same cycle; frame 510: a 15-cycle hold let the press
+  arrive; Om frame 250: the framework keeper's restart kick straight to an opponent (not our code).
+**Adopted on the evidence above (28 Oct, user's call): `GK_DELAY = 3` (shoot more) and S31 `STAMINA_RESERVE = 5000`;
+submissions rebuilt; smoke match vs the press bot 0–0, no cuts. Round 24 validates it: old build / new / keeper
+delay 5 / new without the S21 defend sprint. Round 23's arms are pinned to the settings it started with.**
+
+## Two more wins vs Om with the new build (28 Oct, late)
+- New build vs old, vs Om (2 matches each): shots on target 3/match (was 1.5), stamina floor 2.0% of the time (was
+  12–32%; Om now 10%), possession 60%, 27% of it in their third (was 14%).
+- **Missed chances:** all 4 saved shots were aimed 0.3–3.7 m from where the keeper stood; both goals 10–11 m away from
+  him. The keeper delay applied everywhere, so a shot straight at him looked as good as one into the far corner.
+  **Fix (kept):** the delay only applies where the keeper has to move; a ball through his catch area + 1 m is saved at
+  once. Smoke vs press 1-1-0, 2–1: shots aimed away from the keeper (y +7 with him at −4; −5 with him at +6.4).
+- **"Om pins every player":** not in the numbers — with us on the ball, 0.53 of our 3 non-holders had an Om player
+  within 3 m (ABHINAV 0.73, Devansh 0.70, mridul 0.97); median marking 8.5 m. No Om-specific counter (overfitting);
+  the general answer to marking is passes into space for runners (S29, round 23).
+- **"He sprinted at the end":** in loose-ball duels *we* ease off: speed over the last 4 cycles 0.90 → 0.59 m/cycle vs
+  ABHINAV-v1 (them 0.80 → 0.72); 20% of 153 duels won vs HELIOS/press, 19% vs Devansh. `body_intercept` plans to
+  arrive just in time. → **S32 duel sprint** (`DUEL_SPRINT`): in races within 2 cycles, run flat out at a point 2 m
+  past the meeting point (not below the stamina floor). Used in ~10% of chase decisions; smoke 0-2-0, no errors.
+  Added to round 24.
+
+## Four more league matches (29 Oct, ~00:30): ABHINAV 0–2, Krishanth 2–0, tanay_rashi 1–1, Om 0–0
+- **Our 3 goals** all began with winning the ball high (24–39 m into their half) — the counter works.
+- **Goal against @185 (ABHINAV):** our #3 held the ball inside our box with their man 0.9 m away, both kicked at once,
+  the loose ball fell to their #4 → goal 8 cycles later. 17 HELIOS goals also began with a loss in our box →
+  **S33 box panic** (`BOX_PANIC`): within 20 m of our goal with an opponent in tackle range, no hold or dribble —
+  the best kick, or clear. Smoke 0-2-0, no errors.
+- **Goal against @485 (ABHINAV):** a lead pass to a runner who received 10 m out; our nearest three defenders were at
+  stamina 2446–2714 (the floor) — fatigue again (possibly played on a build before S31).
+- **0–0 vs Om with 86% possession and 0 shots:** Om's outfield sits ~30 m from its goal (1 man in the box), yet we got
+  within 22 m only 5 times. Twice our #5 received ~20 m out, central, with Om's #2 2.7–2.9 m straight in front: not
+  shooting was right, but the ball then went 27 m backwards. Our dribble fan is forward only (±60°, 5 m), so the
+  "touch sideways, then shoot" move barely exists → re-test **S4** (`DRIBBLE_PLY2`: a dribble is worth the shot it
+  sets up), rejected when shots were valued ~0; with the keeper model fixed it may pay.
+- vs ABHINAV we took **0 shots** (they had 5, 58% of their possession in our third).
+- Round 24 (running): old build / new (gk3 + keeper area + S31) / keeper delay 5 / no defend sprint / + S32 duel
+  sprint / + S33 box panic / + S4 dribble-to-shoot; 12 vs HELIOS + 8 vs press + 4 vs the committed final each.
+
+**Round 23 (12 vs HELIOS + 8 vs press per arm; GK_DELAY 0 / no stamina reserve, as it started):** base 0-4-8, 7–26 (−1.58) /
+1-6-1 → 13 points · S28 1-2-9, 4–29 (−2.08) / 3-5-0 → 19 · S28 + S7 1-0-11, 7–27 (−1.67) / 2-4-2 → 13 · **S29 0-2-10, 6–21
+(−1.25)** / 2-4-2 → 12 · S30 1-2-9, 3–21 (−1.50) / 2-5-1 → 16 · S30 flat 0-2-10, 4–22 (−1.50) / 4-3-1 → 17.
+S28's mechanism did not move: our nearest man at reception 4.0 m (goals) / 3.8 m (stopped) vs base 5.4 / 3.2 m, and it
+conceded most vs HELIOS → **S28 and S28 + S7 rejected.** S29 and S30 conceded ~5 fewer vs HELIOS but scored no more —
+within noise; **S29 (the attacking one) goes into the final confirmation round** on top of round 24's winners.
+
+**Round 24 (stopped at ~half by the user's call to test head to head; vs HELIOS 6–9 / press 4 / committed final 1–2 per arm):**
+old 0-1-8, 4–18 (−1.56) / 1-1-2 / 0-0-2 · **new (GK_DELAY 3 + keeper area + S31) 2-2-5, 5–13 (−0.89) / 2-2-0, 4–1 / 1-1-0** ·
+keeper delay 5 −1.50 · no defend sprint −1.83 · + S32 duel sprint −1.67 · + S33 box panic −1.00 · + S4 dribble-to-shot
+−1.33. **"new" confirmed as the final build; none of the add-ons beat it.**
+
+## Role-based attacking (user ideas, 29 Oct morning) and head-to-head testing
+New replays: Rakshit_Keshav 0–0 (2 shots on target from 16–18 m, both saved: this keeper covered 3–6 m); two
+harshit_vijeta matches are partial (241 and 66 frames) and were ignored.
+- **Carrier in their third** (all league replays): free (no opponent within 4 m) → ball kept 71%, a free teammate
+  ahead of the ball 30% of the time; pressed by one → kept 37%, free teammate ahead only 19%; 2+ → 0%. We rarely
+  have a runner ahead when the carrier gets closed down.
+- **S34 role stamina** (`ROLE_STAMINA`): defenders #2/#3 keep a 3000 reserve, attackers 5000 (energy for bursts).
+- **S35 attack burst** (`ATTACK_BURST`): in their half the box runners sprint into their spots (spend the reserve);
+  with **S29** lead passes the carrier can play into a runner's path.
+- **S36 box space** (`BOX_SPACE`): box runners avoid scoring spots an opponent is standing on (rotate off markers).
+- Testing is now head to head vs a frozen copy of the current build (`runlogs/frozen/cur_v1.py`), 9 matches per arm,
+  with a control arm (current vs itself) to show the noise — round 25.
+
+## Lost 0–1 to vedant_patel (29 Oct): user-flagged frames
+- **F400 (cycle 363):** not our shot — their defender #4 cleared it wide (2.8 m/cycle toward the corner) a cycle
+  before our #3, 0.6 m away, touched the passing ball; we lost the 50/50 at 16 m.
+- **F600 (goal at 565):** their #5 dribbled 15 m at our goal (cycles 535–552) with none of ours within 11 m: #2
+  (stamina 2849–2969, below the floor) marked a man without the ball, #3 stood still behind the play. Structurally,
+  a chaser + box guard + blocker leave **one marker for three receivers**, so the pass finds a free man →
+  **S38 man-marking** (`MAN_MARK`): with the ball > 30 m from our goal, no guard/blocker; the three non-chasers mark
+  the three non-carriers one to one (minimum total running, identical in every process), ball-side and goal-side.
+- **F100 and on:** attacking at ball x ~31 (median), our #2 stood at −13 to −23: near the ball they had 3.4 players to
+  our 2.9 → **S37 high safety** (`HIGH_SAFETY`): attacking in their half, the safety stays within 25 m of the ball.
+- Round 25 (head to head vs cur_v1, 9 each): S29, S29+S35, S36, S34, all, control. Round 26: S37, S38, both, control.
+- **F380–400 (user's point, cycles 351–370):** a cross reached our #3 15.6 m out with their keeper at y +4.5 and the
+  left half of the goal empty; their #4 was 0.9 m away. #3 took a set-up touch (0.48 m/cycle) for a 3-touch shot; on
+  the next cycle their tackle met his kick and the ball flew +33° (right, wide). The race lets nobody touch the ball
+  during a wind-up (D9 off) → **S40 quick kick** (`QUICK_KICK`): with an opponent within 2.5 m of the ball, only
+  one-touch kicks. Round 27 (head to head, traced).

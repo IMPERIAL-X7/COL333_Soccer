@@ -130,7 +130,7 @@ def main():
                PORT=os.environ.get("PORT", "5050"),
                # remote bots behind a relay tunnel need ~10 min per match;
                # the site's 420 s default would discard those matches
-               MATCH_MAX_SECONDS=os.environ.get("MATCH_MAX_SECONDS", "1800"))
+               MATCH_MAX_SECONDS=os.environ.get("MATCH_MAX_SECONDS", "4800"))
     site_out = open(logs / "site.log", "w")
     procs.append(subprocess.Popen([str(PY), "app.py"], cwd=LEAGUE, env=env,
                                   stdout=site_out, stderr=subprocess.STDOUT,

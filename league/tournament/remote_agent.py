@@ -67,8 +67,11 @@ class _RemoteAgent(Agent):
         if not self.initialized:
             payload["init"] = self._init_payload(raw)
 
+        # the engine's ceiling is raised for slow tunnels (network slack); the
+        # thinking time a bot is told stays at the usual 1 s
         configured_ceiling_ms = max(
-            1.0, self._env_float("BUDGET_CEILING_MS", 1000.0)
+            1.0, min(self._env_float("BUDGET_CEILING_MS", 1000.0),
+                     self._env_float("TOURNAMENT_BOT_CEILING_MS", 1000.0))
         )
         budget = getattr(raw, "budget", None)
         remaining_ms = getattr(budget, "decision_remaining_ms", configured_ceiling_ms)

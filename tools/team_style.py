@@ -28,12 +28,13 @@ def short(name):
 def load(path):
     txt = open(path, errors="replace").read()
     m = TEAMS.search(txt)
-    names = {"T001": short(m.group(1)), "T002": short(m.group(2))}
+    # local a3.py matches have no "Teams:" message: their (team ...) names are used as they are
+    names = {"T001": short(m.group(1)), "T002": short(m.group(2))} if m else {}
     side_of, frames, modes, seen = {}, [], [], set()
     for line in txt.splitlines():
         if line.startswith("(team ") and not side_of:
             a = line.split()
-            side_of = {"l": names[a[2]], "r": names[a[3]]}
+            side_of = {"l": names.get(a[2], a[2]), "r": names.get(a[3], a[3])}
         elif line.startswith("(playmode"):
             mm = MODE.match(line)
             modes.append((int(mm.group(1)), mm.group(2)))

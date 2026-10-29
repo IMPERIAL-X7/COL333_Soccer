@@ -124,6 +124,11 @@ class Model:
     W_PROG, W_THREAT, W_SHOT, W_SPACE, W_DEPTH, W_OPT = \
         0.30, 0.30, 0.30, 0.12, 0.10, 0.10
     W_TURN_PROG, W_TURN_THREAT = 0.25, 0.75
+    # S30: HELIOS scored in 9% of the possessions it began in its own box and
+    # 15-17% of those from midfield or near our goal (replays, rounds 19-22):
+    # x GOAL = 2, a turnover costs ~0.2-0.35 anywhere. v_turn said 0.02 near
+    # their goal and 1.0 near ours. A flat part makes losing it high costly.
+    W_TURN_BASE = 0.0
     GOAL = 2.0
     BACKPASS = -1.6             # our goalie handles it: indirect free kick (D5)
     OWN_BOX_RISK = 1.0          # penalty for a kick from outside our box that ends inside it
@@ -133,6 +138,11 @@ class Model:
     # drift with flight time, so long balls must win by more (D7: calibrated
     # on traced matches, where >=95% predictions came true 77-89% of the time)
     M0, S, M_T = 0.5, 1.0, 0.1
+    # S26: passes the race rated p >= 0.95 reached a teammate 83% of the time
+    # from our box and 94% from our third (97-98% elsewhere; 479 traced
+    # passes vs HELIOS). Extra margin (cycles) on kicks from our own third,
+    # where a lost ball is a chance against us.
+    OWN_THIRD_M = 0.0
     # D9: where opponents get tackle reach on a ball at our feet:
     # "none", "dribble" (dribble paths only) or "all" (+ kick wind-ups, hold)
     FEET_REACH = "none"
@@ -140,7 +150,12 @@ class Model:
     # keeper reacts late (HELIOS's shots beat it 80-90%), but HELIOS's own
     # keeper does not: any delay made us shoot into saves and cut our goals
     # vs HELIOS from 10 to 2 in 16 matches. 0 = the plain race (reverted).
-    GK_DELAY = 0
+    GK_DELAY = 3                # adopted 28 Oct: on-target shots score 73-93% vs every keeper (replays); we shot 1.3/match vs HELIOS 6.3
+    # S24: the server keeper can't dash backwards (min_dash_power 0, Piazza
+    # @32): an advanced keeper is slow to get back, so a shot past him is
+    # likelier than the plain race says. Extra cycles when he is off his line.
+    GK_BACK_DELAY = 2           # S24 kept (round 19: 7-40 vs 4-38)
+    KEEPER_OUT = 6.0
     # S1 (strategy log, docs/strategies.md): a shot's chance of beating the
     # keeper, fitted on 139 of our on-target shots vs HELIOS (logistic in the
     # shot distance and the keeper's gap to where the ball crosses the line;
@@ -311,7 +326,7 @@ class Model:
         hl = self.phys.half_len
         prog = (xs + hl) / (2.0 * hl)
         threat = np.exp(-np.maximum(0.0, np.hypot(xs + hl, ys) - 8.0) / 12.0)
-        return -(self.W_TURN_PROG * (1.0 - prog) + self.W_TURN_THREAT * threat)
+        return -(self.W_TURN_BASE + self.W_TURN_PROG * (1.0 - prog) + self.W_TURN_THREAT * threat)
 
     # chance nodes: K kicks at once
 
@@ -350,7 +365,8 @@ class Model:
         t_us, j_us = self.first_reach(traj, receivers, False)
         k = np.arange(len(spd))
         ui, oi = np.minimum(t_us, last), np.minimum(t_opp, last)
-        p = _sig((t_opp - t_us - self.M0 - self.M_T * np.minimum(t_us, last)) / self.S)
+        m0 = self.M0 + (self.OWN_THIRD_M if self.bx < -self.phys.half_len / 3.0 else 0.0)
+        p = _sig((t_opp - t_us - m0 - self.M_T * np.minimum(t_us, last)) / self.S)
         lose = self.v_turn(X[k, oi], Y[k, oi])
         ev = p * self.v_own(X[k, ui], Y[k, ui]) + (1.0 - p) * lose
 
@@ -362,7 +378,20 @@ class Model:
         elif goal.any():
             t_field, _ = self.first_reach(traj, self.their_field, True, at_feet=at_feet)
             t_keep, _ = self.first_reach(traj, self.their_keeper, True)
-            t_stop = np.minimum(t_field, t_keep + self.GK_DELAY)
+            back = self.GK_BACK_DELAY if (self.their_keeper.n and
+                                          self.phys.half_len - self.their_keeper.ix[0] > self.KEEPER_OUT) else 0
+            t_keep = t_keep + self.GK_DELAY + back
+            if self.their_keeper.n and (self.GK_DELAY or back):
+                # the reaction delay only applies where the keeper has to
+                # move: a ball through his catch area (plus a step) is saved
+                # at once. vs Om all 4 saves were aimed within 0.3-3.7 m of
+                # him, both goals 10-11 m away (delay alone rated them alike)
+                near = np.hypot(X - self.their_keeper.ix[0], Y - self.their_keeper.iy[0]) \
+                    <= self.phys.catchable + 1.0
+                near &= t[None, :] <= last[:, None]
+                t_near = np.where(near.any(axis=1), near.argmax(axis=1), BIG)
+                t_keep = np.minimum(t_keep, t_near)
+            t_stop = np.minimum(t_field, t_keep)
             pg = _sig((t_stop - last - self.M0 - self.M_T * last) / self.S)
         else:
             pg = _sig((t_opp - last - self.M0 - self.M_T * last) / self.S)
@@ -437,6 +466,17 @@ class Model:
         return tj, traj
 
 
+def _permutations(n, k):
+    """All ordered choices of k distinct indices out of range(n)."""
+    if k == 0:
+        yield ()
+        return
+    for i in range(n):
+        for rest in _permutations(n, k - 1):
+            if i not in rest:
+                yield (i,) + rest
+
+
 class Agent1(StarterAgent):
     """Expectimax on the ball, deterministic roles off it."""
 
@@ -477,6 +517,24 @@ class Agent1(StarterAgent):
     DEFEND_SPRINT = True        # S21: defenders run back at full power with the ball in our half
     THROUGH_BALLS = True        # S22: passes into the space behind a high defensive line
     CUTBACK_BLOCK = True        # S23: near our byline, block the pass back to the penalty spot
+    COMPACT_ATT = 0.0           # S25 (rejected, rounds 20+22): in possession, supporters' anchors within this x of the ball
+    QUICK_KICK = False          # S40: an opponent within 2.5 m of the ball: one-touch kicks only (no wind-up)
+    HIGH_SAFETY = False         # S37: attacking in their half, the safety stays within SAFETY_GAP of the ball
+    SAFETY_GAP = 25.0
+    MAN_MARK = False            # S38: ball > MAN_MARK_DIST from our goal: every non-carrier opponent marked, no guard/blocker
+    MAN_MARK_DIST = 30.0
+    ROLE_STAMINA = False        # S34: defenders (#2, #3) keep a smaller reserve than the attackers
+    STAMINA_RESERVE_DEF = 3000.0
+    ATTACK_BURST = False        # S35: in their half, the box runners sprint (spend the attackers' reserve)
+    BOX_SPACE = False           # S36: box runners prefer scoring spots with no opponent standing on them
+    BOX_PANIC = False           # S33: within 20 m of our goal and an opponent in tackle range: no hold/dribble
+    DUEL_SPRINT = False         # S32: close loose-ball races: sprint through the meeting point, no easing off
+    STAMINA_RESERVE = 5000.0    # S31 (adopted 28 Oct): below this stamina, off-ball runs jog unless the ball is near our goal
+    STAMINA_FLOOR = 2900.0      # S31: never sprint below this (effort/recovery decay under 2400)
+    LEAD_PASSES = False         # S29: in their half, passes 7 and 12 m ahead of each receiver, toward goal
+    ANTICIPATE = False          # S28: defend from where the opponent will receive the ball, not where it is
+    CHANNEL_RUN = False         # S27: building from our half, the most advanced wide supporter runs the wing channel
+    COMPACT_DEF = 0.0           # S25 (rejected, rounds 20+22): defending outside our third, nobody but the guard deeper than ball x - this
     DRIBBLE_LOSS_AT = "end"     # S6: where a failed dribble is charged: "end" or "start"
 
     # --- VARIANT CONFIG (tools/make_submissions.py rewrites this block) ---
@@ -556,7 +614,11 @@ class Agent1(StarterAgent):
             return float(ph.max_one_kick_speed(kr, m.bvx, m.bvy, ang))
 
         # shots: the goal mouth, one touch and full wind-up
-        if q["SHOT_N"] and math.hypot(ph.half_len - m.bx, m.by) < q["SHOT_RANGE"]:
+        shot_range = q["SHOT_RANGE"]
+        keeper = [o for o in m.opps.movers if o.goalie]
+        if m.GK_BACK_DELAY and keeper and ph.half_len - keeper[0].ix > m.KEEPER_OUT:
+            shot_range = max(shot_range, 45.0)      # S24: long shot past an advanced keeper
+        if q["SHOT_N"] and math.hypot(ph.half_len - m.bx, m.by) < shot_range:
             for ty in self.shot_targets(m, q["SHOT_N"]):
                 ang = math.degrees(math.atan2(ty - m.by, ph.half_len - m.bx))
                 target = Vector2D(ph.half_len, ty)
@@ -585,6 +647,29 @@ class Agent1(StarterAgent):
                 pace = {"fast": fast, "soft": soft, "medium": 0.5 * (fast + soft)}
                 for spd in (pace[k] for k in q["PASS_PACES"]):
                     out.append(("pass", p, spd, ang, 0 if spd <= one else 2))
+
+        # S29: into a runner's path. Our final balls into HELIOS's box scored
+        # 12% when the receiver stood still (to feet) and 73% when he ran
+        # 8-15 m onto it; the rings round a receiver are only 3.5 m
+        if self.LEAD_PASSES:
+            for t in receivers:
+                if t.x < 0.0:
+                    continue
+                gx, gy = ph.half_len - 6.0, 0.3 * t.y
+                d = math.hypot(gx - t.x, gy - t.y)
+                if d < 4.0:
+                    continue
+                for lead in (7.0, 12.0):
+                    k = min(lead, d) / d
+                    tx, ty = t.x + (gx - t.x) * k, t.y + (gy - t.y) * k
+                    dist = math.hypot(tx - m.bx, ty - m.by)
+                    if dist < 5.0:
+                        continue
+                    ang = math.degrees(math.atan2(ty - m.by, tx - m.bx))
+                    one = one_touch(ang)
+                    for spd in (ph.ball_speed_max,
+                                min(ph.ball_speed_max, max(1.2, (dist + 3.0) * (1.0 - ph.ball_decay)))):
+                        out.append(("pass", Vector2D(tx, ty), spd, ang, 0 if spd <= one else 2))
 
         # S3: balls into the scoring spots (cut-backs, through balls); the
         # race decides which teammate, if any, gets there first
@@ -702,6 +787,16 @@ class Agent1(StarterAgent):
         Returns (candidates, eval_kicks result or None, receiver group)."""
         recv = Group(self.receivers(m))
         cands = self.candidates(m, kr, recv.movers)
+        if self.QUICK_KICK and cands and m.opps.n and \
+                float(np.hypot(m.opps.ix - m.bx, m.opps.iy - m.by).min()) < 2.5:
+            # S40 (user, vs vedant F380-400): with their #4 0.9 m away our #3
+            # took a set-up touch for a 3-touch shot; their tackle met the
+            # kick and it flew wide, the far half of the goal empty. The race
+            # ignores tackles during a wind-up (D9), so under pressure kick
+            # first time.
+            quick = [c for c in cands if c[4] == 0]
+            if quick:
+                cands = quick
         if not cands:
             return cands, None, recv
         res = m.eval_kicks(np.array([c[2] for c in cands]),
@@ -794,6 +889,19 @@ class Agent1(StarterAgent):
                 k = max(shots, key=lambda k: ev[k])
                 shot_info = dict(shot_ev=round(float(ev[k]), 3), shot_p=round(float(p[k]), 3))
 
+        if self.BOX_PANIC and options and m.opps.n:
+            # S33: near our goal with an opponent in tackle range, holding or
+            # dribbling loses it where it costs a goal (league: our #3 held in
+            # our box with ABHINAV's man 0.9 m away -> goal 8 cycles later;
+            # 17 HELIOS goals began with a loss in our box). Kick it.
+            near = float(np.hypot(m.opps.x - m.bx, m.opps.y - m.by).min())
+            if near < m.phys.tackle_reach and math.hypot(m.bx + m.phys.half_len, m.by) < 20.0:
+                kicks = [o for o in options if o[1][0] not in ("hold", "dribble")]
+                if not kicks:
+                    note(agent, "panic_clear", opp=round(near, 2))
+                    Action.clear(agent)
+                    return
+                options = kicks
         best = max(options, key=lambda o: o[0])
         self.execute(agent, m, best[1])
         note(agent, best[1][0], ev=round(best[0], 3), p=round(best[2], 3), n=len(cands), d2=n2,
@@ -817,7 +925,12 @@ class Agent1(StarterAgent):
             n = Tools.steps_required(spd, dist, ph.ball_decay,
                                      ph.ball_speed_max) or 1
             Action.kick(agent, target, n)
-        Action.clear(agent)          # only runs if the above emitted nothing
+        # Piazza @32: when kick() can't meet accept_late it returns false and the
+        # proxy runs the next action, so a clear() here booted the ball away
+        # (seen in league replays). Keep the ball instead; clear only last.
+        if kind != "hold":
+            Action.hold(agent)
+        Action.clear(agent)
 
     # off the ball
 
@@ -854,6 +967,23 @@ class Agent1(StarterAgent):
 
         if not wm.kickable_teammate_existance and chaser == me:
             note(agent, "chase", t=ours[me], opp=t_opp)
+            if (self.DUEL_SPRINT and not wm.kickable_opponent_existance
+                    and abs(t_opp - ours[me]) <= 2 and wm.self.stamina > self.STAMINA_FLOOR):
+                # S32: in loose-ball duels our chaser eased off on the way in
+                # (0.90 -> 0.59 m/cycle over the last 4 cycles vs ABHINAV; we
+                # won 20% of 153 duels vs HELIOS/press): body_intercept plans to
+                # arrive just in time. Run flat out at a point 2 m past the
+                # meeting point so there is no braking before the ball.
+                X, Y, _, last, _ = traj
+                i = int(min(ours[me], last[0]))
+                px, py = float(X[0, i]), float(Y[0, i])
+                dx, dy = px - m.me.x, py - m.me.y
+                d = math.hypot(dx, dy)
+                if d > 1.5:
+                    Action.go_to_point(agent, Vector2D(px + 2.0 * dx / d, py + 2.0 * dy / d),
+                                       max_dash_power=100.0, distance_threshold=0.5)
+                    Action.intercept(agent)
+                    return
             Action.intercept(agent)
             return
 
@@ -878,13 +1008,30 @@ class Agent1(StarterAgent):
             target, role = self.dynamic_support(agent, m, ours, chaser, traj)
             note(agent, role)
         elif attacking:
-            target = self.support_spot(agent, m)
-            note(agent, "support")
+            target, role = self.support_spot(agent, m), "support"
+            note(agent, role)
         elif self.DEFENSE == "press":
             target, role = self.press_spot(agent, m, order, t_opp, traj)
             note(agent, role)
         else:
+            if self.ANTICIPATE and t_opp < BIG:
+                # S28: HELIOS converted 14% of attacks into our box when our
+                # nearest man was within 1.5 m of the receiver as he got the
+                # ball, 55% from 3 m+; marking at the moment of the pass made
+                # no difference. Our shape followed the ball in flight, so
+                # it arrived late: take positions from the reception point.
+                X, Y, _, last, _ = traj
+                i = int(min(t_opp, last[0]))
+                m.bx, m.by = float(X[0, i]), float(Y[0, i])
             target, role = self.midblock_spot(agent, m, chaser)
+            if self.COMPACT_DEF and role != "guard" and m.bx > -m.phys.half_len / 3.0:
+                # S25: the top student teams defend as a block 11-13 m long that
+                # steps up with the ball (deepest man ~ -6 with the ball in
+                # midfield; ours sat at -24) and win it back there
+                floor = m.bx - self.COMPACT_DEF
+                if target.x() < floor:
+                    target = Vector2D(floor, target.y())
+                    role += "+compact"
             if self.HIGH_LINE:
                 # S16: offside trap. HELIOS scores with passes to runners
                 # behind our defenders; holding the line (never deeper than
@@ -900,6 +1047,27 @@ class Agent1(StarterAgent):
             # their attack arrived (in position 33% of the time), jogging back
             # at stamina-saving pace; a goal costs more than tired legs
             power = 100.0
+        if self.STAMINA_RESERVE:
+            # S31: league replays: our field players spent 18-32% of matches
+            # at the stamina floor (HELIOS 0.1%, ABHINAV 1.7%), one ending at
+            # effort 0.6 / recovery 0.56, and could not sprint when their
+            # cut-backs came. A jog at ~stamina_inc_max holds stamina; the
+            # sprint is saved for a ball near our goal.
+            st = wm.self.stamina
+            urgent = not attacking and math.hypot(m.bx + m.phys.half_len, m.by) < 30.0
+            reserve = self.STAMINA_RESERVE
+            if self.ROLE_STAMINA and me in (2, 3):
+                # S34 (user): defenders need no reserve for a late burst at goal
+                reserve = self.STAMINA_RESERVE_DEF
+            if self.ATTACK_BURST and attacking and m.bx > 10.0 and role == "box":
+                # S35 (user): the attackers' saved energy is for this: a
+                # sprint into the box when we are attacking
+                urgent = True
+                power = 100.0
+            if st < self.STAMINA_FLOOR:
+                power = min(power, 40.0)
+            elif st < reserve and not urgent:
+                power = min(power, 45.0)
         Action.go_to_point(agent, target, max_dash_power=power)
         Action.go_to_point(agent, Tools.home_position(agent))
 
@@ -939,6 +1107,20 @@ class Agent1(StarterAgent):
         line = max(m.offside_x, 0.0)
         home = Tools.home_position(agent)
         deepest = min([m.me] + m.field_mates, key=lambda p: (p.x, p.unum))
+        if self.CHANNEL_RUN and m.bx < 0.0:
+            # S27: 9 of our 28 goals vs HELIOS came from one kick-off move: a
+            # long ball from deep into the wing channel behind their pressing
+            # midfield (#3 at about (+24, -22)), then inside. Keep a runner
+            # there whenever we build from our half. Everyone picks the same
+            # runner: the supporter furthest up and out, not the man on the ball.
+            everyone = [m.me] + m.field_mates
+            holder = min(everyone, key=lambda p: (math.hypot(p.x - m.bx, p.y - m.by), p.unum))
+            others = [p for p in everyone if p.unum != holder.unum]
+            if others:
+                runner = max(others, key=lambda p: (p.x + 0.5 * abs(p.y), -p.unum))
+                if runner.unum == m.me.unum:
+                    side = 1.0 if runner.y >= 0.0 else -1.0
+                    return Vector2D(min(line - 1.0, m.bx + 30.0), side * 22.0)
         if self.REST_DEFENCE and deepest.unum == m.me.unum:
             # S10: someone stays behind the attack, against counters
             return home
@@ -946,6 +1128,10 @@ class Agent1(StarterAgent):
             # S5: in possession the whole shape steps up (staying onside), so
             # there are forward passing options instead of sideways ones
             home = Vector2D(min(home.x() + self.PUSH_UP, max(line, m.bx) - 1.0), home.y())
+        if self.COMPACT_ATT:
+            # S25: top teams keep a 13-16 m long group round the ball in
+            # possession (ours spread 21-30 m), so short passes stay open
+            home = Vector2D(max(m.bx - self.COMPACT_ATT, min(m.bx + self.COMPACT_ATT, home.x())), home.y())
         if self.WIDTH != 1.0:
             # S18: stretch a compact defence by spreading our shape wide
             home = Vector2D(home.x(), max(-ph.half_wid + 3.0, min(ph.half_wid - 3.0, home.y() * self.WIDTH)))
@@ -1048,6 +1234,11 @@ class Agent1(StarterAgent):
             return home, "support"
         safety = min(players, key=lambda p: (p.x, p.unum))
         if safety.unum == me:
+            if self.HIGH_SAFETY:
+                # S37 (user, league replay vs vedant): attacking at ball x ~31
+                # our #2 stood at -13..-23, so they outnumbered us near the
+                # ball (3.4 vs 2.9). Stay within SAFETY_GAP of the ball.
+                return Vector2D(max(home.x(), m.bx - self.SAFETY_GAP), home.y()), "safety"
             return home, "safety"
         line = max(m.offside_x, rx, 0.0)
         spots = self.scoring_spots(m, line)
@@ -1056,6 +1247,12 @@ class Agent1(StarterAgent):
         lane = _sig(m.lane_margin(np.full_like(sx, rx), np.full_like(sy, ry), sx, sy).min(axis=-1)) \
             if m.opps.n else np.ones_like(sx)
         score = m.best_shot_from(sx, sy) * lane
+        if self.BOX_SPACE and m.their_field.n:
+            # S36 (user, league replays): attackers get pinned by markers;
+            # rotate to the spots nobody is standing on
+            d_opp = np.hypot(sx[:, None] - m.their_field.x[None, :],
+                             sy[:, None] - m.their_field.y[None, :]).min(axis=1)
+            score = score * np.clip((d_opp - 1.0) / 4.0, 0.2, 1.0)
         free = np.ones(len(sx), bool)
         left = [p for p in players if p.unum != safety.unum]
         while left and free.any():
@@ -1126,6 +1323,32 @@ class Agent1(StarterAgent):
                         key=lambda p: p.unum)
         if not others:
             return Tools.home_position(agent), "shape"
+        if self.MAN_MARK and math.hypot(m.bx - gx, m.by) > self.MAN_MARK_DIST:
+            # S38 (user, league replay vs vedant): with a chaser, a guard and a
+            # blocker, one marker was left for three receivers and the pass
+            # went to a free man. Away from our goal, mark every non-carrier
+            # (one-to-one, the assignment with the least total running, which
+            # every process computes alike), ball-side and goal-side of him.
+            field = [o for o in m.opps.movers if not o.goalie]
+            if field:
+                carrier = min(field, key=lambda o: (math.hypot(o.x - m.bx, o.y - m.by), o.unum))
+                targets = sorted((o for o in field if o.unum != carrier.unum), key=lambda o: o.unum)
+                k = min(len(others), len(targets))
+                best = None
+                for perm in _permutations(len(targets), k):
+                    cost = sum(math.hypot(others[i].x - targets[j].x, others[i].y - targets[j].y)
+                               for i, j in enumerate(perm))
+                    if best is None or cost < best[0] - 1e-9:
+                        best = (cost, perm)
+                for i, j in enumerate(best[1] if best else ()):
+                    if others[i].unum == me:
+                        o = targets[j]
+                        ux, uy = m.bx - o.x, m.by - o.y
+                        vx, vy = gx - o.x, -o.y
+                        nu, nv = max(math.hypot(ux, uy), 1e-6), max(math.hypot(vx, vy), 1e-6)
+                        dx, dy = ux / nu + vx / nv, uy / nu + vy / nv
+                        n = max(math.hypot(dx, dy), 1e-6)
+                        return Vector2D(o.x + 1.8 * dx / n, o.y + 1.8 * dy / n), "manmark"
         if self.BOX_GUARDS and m.bx < self.GUARD_X:
             # S11: HELIOS scores from long passes into our box, which our
             # players had left empty (no one within 18 m of goal at 50% of

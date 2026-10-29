@@ -30,7 +30,7 @@ args = SimpleNamespace(
     size=int(os.environ.get("MATCH_TEAM_SIZE", "5")),
     half=int(os.environ.get("MATCH_HALF_TIME", "75")),
     port=int(os.environ.get("MATCH_PORT", "6200")),
-    request_timeout=1.2,
+    request_timeout=float(os.environ.get("MATCH_REQUEST_TIMEOUT", "6.0")),  # slow tunnels: wait, do not forfeit
     network_margin_ms=900.0,
     decision_safety_ms=50.0,
 )
