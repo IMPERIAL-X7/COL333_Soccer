@@ -151,7 +151,16 @@ class Model:
     # keeper reacts late (HELIOS's shots beat it 80-90%), but HELIOS's own
     # keeper does not: any delay made us shoot into saves and cut our goals
     # vs HELIOS from 10 to 2 in 16 matches. 0 = the plain race (reverted).
-    GK_DELAY = 3                # adopted 28 Oct: on-target shots score 73-93% vs every keeper (replays); we shot 1.3/match vs HELIOS 6.3
+    # 29 Oct, back to 0: replaying this race on 169 real shots on target (all
+    # league replays), shots the keeper cannot reach scored 75/76, shots he
+    # reaches 18/93 however early he is. A delay of 3 rated the second kind
+    # as goals (Brier 0.229 vs 0.110): our long shots went to the keeper.
+    GK_DELAY = 0
+    # 29 Oct (league loss vs yash_hardhik: all 8 times their keeper got the
+    # ball it was from our shot): v_turn says losing it to their keeper costs
+    # ~0, but HELIOS scored from 9% of possessions begun in its own box, so
+    # x GOAL 2 that is about 0.18
+    KEEPER_LOSS = 0.18
     # S24: the server keeper can't dash backwards (min_dash_power 0, Piazza
     # @32): an advanced keeper is slow to get back, so a shot past him is
     # likelier than the plain race says. Extra cycles when he is off his line.
@@ -337,7 +346,8 @@ class Model:
         closing on it (the adversary's best case). Others stay put."""
         ph = self.phys
         c = object.__new__(type(self))
-        c.__dict__.update(self.__dict__)
+        c.phys, c.M0, c.keeper = self.phys, self.M0, self.keeper
+        c.offside_x, c.their_line = self.offside_x, self.their_line
         c.bx, c.by, c.bvx, c.bvy = x, y, 0.0, 0.0
         opps = []
         for o in self.opps.movers:
@@ -362,13 +372,17 @@ class Model:
         traj = self.trajectories(spd, ang, delay)
         X, Y, t, last, kind = traj
         at_feet = t[None, :] <= delay[:, None]          # wind-up cycles
-        t_opp, _ = self.first_reach(traj, self.opps, True, at_feet=at_feet)
+        t_opp, j_opp = self.first_reach(traj, self.opps, True, at_feet=at_feet)
         t_us, j_us = self.first_reach(traj, receivers, False)
         k = np.arange(len(spd))
         ui, oi = np.minimum(t_us, last), np.minimum(t_opp, last)
         m0 = self.M0 + (self.OWN_THIRD_M if self.bx < -self.phys.half_len / 3.0 else 0.0)
         p = _sig((t_opp - t_us - m0 - self.M_T * np.minimum(t_us, last)) / self.S)
         lose = self.v_turn(X[k, oi], Y[k, oi])
+        if self.KEEPER_LOSS and self.opps.n:
+            # their keeper gets it: a free restart, never ~0 as v_turn says
+            by_keeper = (j_opp >= 0) & self.opps.goalie[np.maximum(j_opp, 0)]
+            lose = np.where(by_keeper, np.minimum(lose, -self.KEEPER_LOSS), lose)
         ev = p * self.v_own(X[k, ui], Y[k, ui]) + (1.0 - p) * lose
 
         goal = (kind == 1) & (last < t_us)

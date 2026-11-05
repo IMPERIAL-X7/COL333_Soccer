@@ -483,3 +483,16 @@ Everything through round 18 + kick-fallback fix + new starter keeper + S24 (adva
 keeper-area rule + S31 stamina reserve + **S34 role stamina**. All other late switches are in the code but off.
 Smoke 6 vs the press bot 1-1-4 (in its usual range), no cuts or forfeits, max CPU 6%; tournament self-test PASS
 (worst round trip 59 ms vs the 1000 ms deadline). `report.txt` updated (101 lines ≤ 86 chars, < 2 pages).
+
+## Shot fix (29 Oct, ~16:15): plain keeper race + keeper-loss cost
+League loss 0-1 / 0-1 vs yash_hardhik: all 8 times their keeper got the ball it came from our shot (13-28 m, aimed at
+the posts). Replaying our exact shot race on 169 real shots on target (all league + random replays): keeper can't reach
+in time -> 75/76 scored; keeper reaches -> 18/93, however early. GK_DELAY 0 Brier 0.110, 1: 0.152, 2: 0.200, 3: 0.229.
+Our traces also showed low-p shots chosen because v_turn at their box is ~0: added KEEPER_LOSS 0.18 (HELIOS scored from
+9% of possessions begun in its own box x GOAL 2) when the first opponent to reach the ball is their keeper.
+| Arm (6 each, laptop loaded) | vs HELIOS | other |
+|---|---|---|
+| GK_DELAY 3 (old final) | 0-1-5, 0-12 | |
+| GK_DELAY 0 | 1-0-5, 2-13 | h2h vs old 1-3-2, 4-5; vs press 3-1-0, 4-1 |
+| GK_DELAY 0 + KEEPER_LOSS 0.18 | **1-2-3, 3-7** | **h2h vs old 4-0-2, 7-4** |
+Adopted both; also replaced `c.__dict__.update` in Model.child (a friend's checker bans `__dict__`).
